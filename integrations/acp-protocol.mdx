@@ -1,0 +1,120 @@
+---
+title: "ACP protocol"
+description: "Run Octomind as an ACP (Agent Client Protocol) sub-agent over stdio for editor integration and multi-agent orchestration."
+---
+
+The Agent Client Protocol (ACP) lets Octomind run as a sub-agent driven by another process over stdio. The host process spawns `octomind acp` as a child, communicates via JSON-RPC on stdin/stdout, and gets back streaming results. This is how editors embed Octomind as an AI assistant and how agent pipelines delegate tasks to specialized sub-agents.
+
+## Starting an ACP agent
+
+```bash
+octomind acp [TAG] [--sandbox]
+```
+
+| Argument / flag | Default | Description |
+|-----------------|---------|-------------|
+| `TAG` | config default | Agent tag (e.g. `developer:rust`) or role name |
+| `--sandbox` | `false` | Restrict filesystem writes to the current working directory |
+
+The agent reads JSON-RPC messages from **stdin** and writes responses to **stdout**. Stderr is reserved for logging and is written to `~/.local/share/octomind/logs/acp-debug.log`, keeping the protocol stream clean.
+
+<Note>
+  Protocol errors are logged to `~/.local/share/octomind/logs/acp-errors.jsonl` in JSONL format for programmatic analysis.
+</Note>
+
+## Protocol overview
+
+ACP uses JSON-RPC over stdio. The host and agent communicate through a structured handshake followed by a message exchange loop.
+
+<Steps>
+  <Step title="Host spawns the agent">
+    The host starts `octomind acp <tag>` as a subprocess and opens stdin/stdout pipes.
+
+    ```bash terminal
+    octomind acp developer:rust
+    ```
+  </Step>
+  <Step title="Initialization handshake">
+    The host sends its capabilities — including any MCP servers it wants to inject — and the agent responds with its available features and tools.
+  </Step>
+  <Step title="Message exchange">
+    The host sends user messages. The agent streams back responses, tool call announcements, and tool results as separate JSON-RPC events.
+  </Step>
+  <Step title="Tool execution">
+    The agent announces each tool call (e.g. a file read or shell command) and streams the result back to the host so the host can observe what the agent is doing.
+  </Step>
+  <Step title="Shutdown">
+    The host closes stdin or sends a shutdown message. The agent exits cleanly.
+  </Step>
+</Steps>
+
+## MCP server injection
+
+During the initialization handshake, the host can inject additional MCP servers into the agent's session. These become available alongside the agent's own configured servers.
+
+This lets editors provide project-specific tools — language server integrations, project databases, custom file indexers — to the AI session without modifying Octomind's configuration files.
+
+## Use cases
+
+### Editor integration
+
+Editors that support the ACP protocol spawn `octomind acp` as a subprocess and use it as their AI backend. The editor handles display and user input; Octomind handles reasoning and tool use.
+
+See [Editor integration](/guides/editor-integration) for details on setting up Neovim, Zed, and other supported editors.
+
+### Agent delegation
+
+You can configure named agents in your `config.toml` that Octomind spawns as ACP subprocesses:
+
+```toml config.toml
+[[agents]]
+name = "context_gatherer"
+description = "Gather codebase context"
+command = "octomind acp context_gatherer"
+workdir = "."
+```
+
+When the AI calls `agent_context_gatherer(task="...")`, Octomind:
+
+1. Spawns `octomind acp context_gatherer` as a subprocess
+2. Sends the task via JSON-RPC
+3. Collects all `agent_message_chunk` text from the sub-agent's response
+4. Returns the collected output as a tool result to the parent session
+
+This lets you build pipelines where a general-purpose agent delegates to specialists. See [Workflows and pipelines](/guides/workflows-and-pipelines) for the full pattern.
+
+### Custom ACP servers
+
+The `command` field in `[[agents]]` is not limited to Octomind. Any binary that speaks ACP over stdio can be registered as an agent. This enables integration with custom tools, services written in other languages, or third-party agent runtimes.
+
+```toml config.toml
+[[agents]]
+name = "my_custom_tool"
+description = "Custom analysis tool"
+command = "/usr/local/bin/my-acp-server"
+workdir = "."
+```
+
+## Sandbox mode
+
+Pass `--sandbox` to restrict the agent's filesystem writes to the current working directory. This is useful when running Octomind as a sub-agent on untrusted tasks.
+
+```bash terminal
+octomind acp developer:rust --sandbox
+```
+
+## Logging
+
+| Log file | Contents |
+|----------|----------|
+| `~/.local/share/octomind/logs/acp-debug.log` | Full debug trace (when `log_level = "debug"`) |
+| `~/.local/share/octomind/logs/acp-errors.jsonl` | Structured error records |
+
+Stdout and stderr are kept strictly separate so that log output never corrupts the JSON-RPC stream on stdout.
+
+## Related
+
+- [WebSocket server](/integrations/websocket-server) — network-accessible server for web clients and automation
+- [Workflows and pipelines](/guides/workflows-and-pipelines) — building multi-agent pipelines with ACP sub-agents
+- [Editor integration](/guides/editor-integration) — configuring editor plugins that use ACP
+- [Roles and configuration](/concepts/roles-and-configuration) — defining roles that ACP agents use

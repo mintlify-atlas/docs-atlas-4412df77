@@ -1,0 +1,138 @@
+---
+title: "Introduction"
+description: "Octomind is a plug-and-play AI agent runtime for specialist agents across any domain — no configuration required."
+keywords: ["octomind", "ai agent", "tap agents", "runtime", "specialist ai"]
+---
+
+Octomind is a **runtime for community-built specialist AI agents**. Instead of spending 45 minutes configuring MCP servers, system prompts, and tool permissions, you run a pre-packaged agent with everything already wired by a domain expert.
+
+```bash
+octomind run developer:rust       # Senior Rust dev, full toolchain pre-wired
+octomind run doctor:blood         # Medical lab analyst, reads your actual results
+octomind run devops:kubernetes    # K8s operator with kubectl + helm ready
+octomind run security:pentest     # Security specialist, offensive tooling attached
+octomind run legal:contracts      # Contract reviewer, jurisdiction-aware
+```
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Go from zero to a running AI session in under 5 minutes.
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Octomind on macOS or Linux with one command.
+  </Card>
+  <Card title="Tap agents" icon="plug" href="/concepts/tap-agents">
+    Learn how community-built specialist agents work.
+  </Card>
+  <Card title="CLI reference" icon="terminal" href="/reference/cli-reference">
+    Full reference for every command, flag, and option.
+  </Card>
+</CardGroup>
+
+## The problem
+
+Every AI tool in 2026 is a coding assistant that lets you swap models. You get:
+
+- **45 minutes of setup** — MCP servers, system prompts, tool configs, wiring everything together
+- **Rate limit walls mid-task** — you lose the thread when providers throttle you
+- **Context rot** — session fills up, the agent forgets decisions from an hour ago, you restart from zero
+- **One-size-fits-all** — the same generic assistant whether you're debugging Rust, interpreting a blood test, or reviewing a contract
+
+## How tap agents work
+
+A tap agent is a complete, battle-tested configuration built by a domain expert and stored in the tap registry — a community-driven Git repository. Each agent is a single TOML file containing:
+
+- The optimal model for that field
+- The right MCP servers pre-wired (databases, APIs, domain tools)
+- A specialist system prompt written by someone who knows the domain
+- Tool permissions scoped correctly
+- Dependencies that auto-install on first run
+- Credential management — asks once, stores permanently
+
+When you run `octomind run doctor:blood`, this is what happens:
+
+```
+→ Fetches the agent manifest from the tap registry
+→ Installs required binaries automatically (skips if already present)
+→ Prompts once for any credentials → saves permanently, never asks again
+→ Spins up the right MCP servers for this domain
+→ Loads specialist model config, system prompt, tool permissions
+→ Ready in ~5 seconds. Not 45 minutes.
+```
+
+<Note>
+  The official tap is included by default. You can add community or private taps at any time with `octomind tap yourteam/tap`.
+</Note>
+
+## Key features
+
+### Runtime self-extension
+
+Octomind agents can acquire new capabilities and spawn specialist sub-agents mid-session — without any restart or config change. The built-in `mcp` tool lets an agent register and enable new MCP servers on demand. The `agent` tool lets it delegate subtasks to a specialist.
+
+```
+User: "Cross-reference our Postgres metrics with the deployment log and find the anomaly"
+
+Agent:
+  → Uses mcp tool: registers + enables a Postgres MCP server on the fly
+  → Uses agent tool: spawns a log_reader sub-agent for the deployment log
+  → Both run in parallel, results merged
+  → Agent disables the Postgres MCP when done
+  → Presents the analysis
+```
+
+No other tool lets the AI extend its own capabilities at runtime.
+
+### Infinite sessions with adaptive compression
+
+Context rot is the silent productivity killer. Octomind's adaptive compression engine runs automatically in the background:
+
+- **Cache-aware** — calculates if compression is worth it before paying for it
+- **Pressure-level system** — compresses more aggressively as context grows
+- **Structured preservation** — keeps decisions, file references, and architectural choices; discards noise
+- **Fully automatic** — you never think about it
+
+Work on a hard problem for 4 hours. The agent still knows what it decided in hour one.
+
+### 13+ providers, zero lock-in
+
+Switch models mid-session without losing context. Use OpenRouter for access to all frontier models through a single API key, or connect directly to any supported provider.
+
+| Provider | Notes |
+|----------|-------|
+| OpenRouter | Every frontier model, one API key |
+| OpenAI | GPT-4o, o3, Codex |
+| Anthropic | Claude Opus, Sonnet, Haiku |
+| Google | Gemini 2.5 Pro/Flash |
+| Amazon Bedrock | Claude + Titan on AWS |
+| DeepSeek | V3, R1 — best cost/performance ratio |
+| Cloudflare | Workers AI |
+
+### Multi-mode operation
+
+Octomind works in every context you need:
+
+| Mode | Use for |
+|------|---------|
+| Interactive CLI | Daily work, any domain |
+| `--format jsonl` pipe | CI/CD pipelines, shell scripts, automation |
+| `--daemon` + `send` | Background agents, continuous monitoring |
+| WebSocket server | IDE plugins, web dashboards, external integrations |
+| ACP protocol | Multi-agent orchestration |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get a working AI session running in under 5 minutes.
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Install instructions, API key setup, and shell completions.
+  </Card>
+  <Card title="Tap agents" icon="plug" href="/concepts/tap-agents">
+    Understand the tap registry and how to use community agents.
+  </Card>
+  <Card title="Sessions & compression" icon="brain" href="/concepts/sessions-and-compression">
+    How adaptive context compression keeps long sessions productive.
+  </Card>
+</CardGroup>

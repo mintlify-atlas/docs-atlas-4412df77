@@ -1,0 +1,213 @@
+---
+title: "Tap system"
+description: "Distribute and consume Octomind agents, skills, and capabilities through Homebrew-style tap registries."
+---
+
+Taps are Git repositories (or local directories) that distribute Octomind agents, skills, and capabilities. Adding a tap makes its agents available to run by tag, its skills available in sessions, and its capability implementations selectable in config. The built-in tap `muvon/octomind-tap` ships production-ready agents and is always active.
+
+## Tap structure
+
+A tap is a directory with a defined layout:
+
+```
+agents/
+  category/
+    variant.toml      # Agent manifest
+deps/
+  [dependency definitions]
+skills/
+  skill-name/
+    SKILL.md          # Instructions injected into context
+    scripts/          # Executable scripts
+    references/       # Documentation files the AI can read
+    assets/           # Static files
+capabilities/
+  capability-name/
+    provider.toml     # Provider-specific capability config
+```
+
+## Managing taps
+
+### List active taps
+
+```bash terminal
+octomind tap
+```
+
+### Add a tap from GitHub
+
+```bash terminal
+octomind tap myorg/my-agents
+```
+
+Octomind clones the repository into `~/.local/share/octomind/taps/user/myorg-my-agents/`.
+
+### Add a local tap with a symlink
+
+```bash terminal
+octomind tap myorg/my-agents /path/to/local/tap
+```
+
+A symlink is created instead of cloning. Changes you make in the local directory are reflected immediately — useful when developing a tap.
+
+### Remove a tap
+
+```bash terminal
+octomind untap myorg/my-agents
+```
+
+## Storage location
+
+Taps are stored under `~/.local/share/octomind/taps/`:
+
+```
+taps/
+  user/
+    myorg-my-agents/     # Git clone or symlink for user-added taps
+  muvon/
+    octomind-tap/        # Built-in default tap
+```
+
+## Tap priority
+
+When multiple taps provide an agent with the same tag, priority is:
+
+1. User-added taps, in the order they were added
+2. Built-in default tap (`muvon/octomind-tap`)
+
+This lets you override a built-in agent by adding a tap that provides the same tag.
+
+## Running tap agents
+
+Use `domain:spec` format to reference a tap agent:
+
+```bash terminal
+octomind run octomind:assistant
+octomind run octomind:developer
+octomind run developer:rust
+```
+
+When you specify a tag with `:`, Octomind:
+
+1. Searches active taps for a matching agent manifest
+2. Downloads and resolves declared dependencies
+3. Merges the manifest into the active config
+4. Starts the session with the agent's role
+
+### Model overrides for tap agents
+
+Set a preferred model for a specific tap agent in your `config.toml`:
+
+```toml config.toml
+[taps]
+"developer:rust" = "ollama:glm-5"
+```
+
+This overrides the model for `octomind run developer:rust` while leaving all other agents unchanged.
+
+**Model resolution order:** CLI `--model` > `[taps]` override > role model > global config model
+
+## Agent manifests
+
+Agent manifests are TOML files at `agents/<category>/<variant>.toml`. They can include any config sections: roles, layers, workflows, MCP servers, and more.
+
+```toml agents/developer/rust.toml
+[[roles]]
+name = "developer"
+system = "You are a Rust development expert..."
+temperature = 0.3
+
+[roles.mcp]
+server_refs = ["core", "filesystem"]
+allowed_tools = ["core:*", "filesystem:*"]
+```
+
+See [Roles and configuration](/concepts/roles-and-configuration) for the full list of fields a manifest can define.
+
+## Skills
+
+Skills are reusable instruction packs that an agent can activate and deactivate during a session. They are stored in the tap's `skills/` directory.
+
+### Skill structure
+
+```
+skills/code-review/
+  SKILL.md              # Instructions injected into the session context
+  scripts/
+    lint.sh             # Executable scripts the agent can run
+    test.sh
+  references/
+    style-guide.md      # Documentation the AI can read
+    patterns.md
+  assets/
+    config.json         # Static files
+```
+
+When a skill is activated, its `SKILL.md` is injected into the session context and a resource catalog lists all available scripts, references, and assets with their absolute paths.
+
+### Using skills in a session
+
+```
+# Discover available skills
+skill(action="list")
+
+# Activate a skill
+skill(action="use", name="code-review")
+
+# Deactivate and clean up context
+skill(action="forget", name="code-review")
+```
+
+<Note>
+  Calling `skill(action="forget")` triggers a compression pass to remove the skill's instructions from the context window, keeping the session lean after the skill is no longer needed.
+</Note>
+
+## Dependencies
+
+Agent manifests can declare external tool dependencies:
+
+```toml agents/developer/rust.toml
+dependencies = ["octocode", "octofs"]
+```
+
+Dependencies are resolved and installed automatically the first time the agent runs. No manual setup is required.
+
+## Capability overrides
+
+Taps provide named capability implementations. You can choose which tap's implementation to use in your `config.toml`:
+
+```toml config.toml
+[capabilities]
+codesearch = "octocode"
+```
+
+This resolves to `capabilities/codesearch/octocode.toml` within the tap. Swapping the value changes the underlying implementation of the `codesearch` capability without changing how agents call it.
+
+## The official tap
+
+The tap `muvon/octomind-tap` is the official registry. It is always active and provides production-ready agents for common roles. You do not need to add it manually.
+
+To inspect what it provides, look in `~/.local/share/octomind/taps/muvon/octomind-tap/` after the first run.
+
+## Adding community or team taps
+
+Any public GitHub repository that follows the tap directory structure can be used as a tap:
+
+```bash terminal
+# Add a community tap
+octomind tap community-org/octomind-agents
+
+# Add a private team tap (requires Git credentials)
+octomind tap myteam/internal-agents
+```
+
+<Tip>
+  During tap development, use the local symlink form (`octomind tap myorg/name /path/to/dir`) so you can iterate on manifests and skills without committing and pushing after every change.
+</Tip>
+
+## Related
+
+- [Tap agents](/concepts/tap-agents) — how tap agents work conceptually
+- [Roles and configuration](/concepts/roles-and-configuration) — the config fields available in agent manifests
+- [Workflows and pipelines](/guides/workflows-and-pipelines) — combining tap agents in multi-step pipelines
+- [CLI reference](/reference/cli-reference) — full `tap` and `untap` command documentation

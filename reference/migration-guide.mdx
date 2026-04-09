@@ -1,0 +1,211 @@
+---
+title: "Migration guide"
+description: "How to upgrade your Octomind configuration between versions, including breaking changes and deprecated fields."
+---
+
+## Automatic upgrade
+
+Run this command to migrate your config file to the latest format:
+
+```bash
+octomind config --upgrade
+```
+
+This attempts to rewrite your `config.toml` to match the current schema. Review the output and adjust manually if needed — the upgrade command handles most structural changes but cannot interpret custom values.
+
+<Warning>
+Back up your `config.toml` before running `--upgrade`. The upgrade process rewrites the file in place.
+</Warning>
+
+---
+
+## Config file location change
+
+**Old location:**
+
+```
+~/.config/octomind/config.toml
+# or
+~/.octomind/config.toml
+```
+
+**Current location:**
+
+```
+~/.local/share/octomind/config/config.toml
+```
+
+If you have an existing config at the old location, move it:
+
+```bash
+mkdir -p ~/.local/share/octomind/config/
+mv ~/.config/octomind/config.toml ~/.local/share/octomind/config/config.toml
+```
+
+Override the path with an environment variable if needed:
+
+```bash
+export OCTOMIND_CONFIG_PATH="/custom/path/"
+```
+
+---
+
+## Breaking changes
+
+### Model format
+
+**Old format:**
+```toml
+model = "anthropic/claude-sonnet-4"
+```
+
+**Current format:**
+```toml
+model = "openrouter:anthropic/claude-sonnet-4"
+```
+
+All models now require a `provider:model` prefix. The prefix tells Octomind which API to use. Update every `model` field in your config — in root-level settings, `[[roles]]`, `[[layers]]`, `[[commands]]`, and `[compression.decision]`.
+
+---
+
+### MCP configuration
+
+**Old format:**
+```toml
+[mcp]
+enabled = true
+providers = ["core"]
+```
+
+**Current format:**
+```toml
+[mcp]
+allowed_tools = []
+
+[[mcp.servers]]
+name = "core"
+type = "builtin"
+timeout_seconds = 30
+tools = []
+```
+
+Each server is now an explicit `[[mcp.servers]]` entry with `type`, `timeout_seconds`, and optional `tools` filtering. The old `enabled` and `providers` fields are gone.
+
+---
+
+### MCP server type
+
+**Old (incorrect in some earlier versions):**
+```toml
+type = "stdin"
+```
+
+**Correct:**
+```toml
+type = "stdio"
+```
+
+The type for local process-based MCP servers is `"stdio"`, not `"stdin"`.
+
+---
+
+### Role configuration
+
+**Old format:**
+```toml
+[developer]
+model = "openrouter:anthropic/claude-sonnet-4"
+enable_layers = true
+
+[developer.mcp]
+enabled = true
+server_refs = ["core"]
+```
+
+**Current format:**
+```toml
+[[roles]]
+name = "developer"
+model = "openrouter:anthropic/claude-sonnet-4"
+
+[roles.mcp]
+server_refs = ["core", "filesystem", "agent"]
+allowed_tools = ["core:*", "filesystem:*", "agent:*"]
+```
+
+Key changes:
+
+- Roles use the `[[roles]]` array-of-tables format instead of `[role_name]` sections
+- The `enabled` field is removed — roles are always active when defined
+- The `enable_layers` field is removed — layers are controlled by workflows
+- Tool permissions use explicit `allowed_tools` patterns
+
+---
+
+### Layer configuration
+
+**Old format:**
+```toml
+[[layers]]
+name = "task_refiner"
+builtin = true
+enabled = true
+enable_tools = true
+```
+
+**Current format:**
+```toml
+[[layers]]
+name = "task_refiner"
+description = "Refines and clarifies user requests"
+model = "openrouter:openai/gpt-4.1-mini"
+max_tokens = 2048
+```
+
+Key changes:
+
+- `builtin`, `enabled`, and `enable_tools` fields are removed
+- `description` is now required
+- `model` and `max_tokens` are required
+- A layer is active only when referenced by a workflow step or command
+
+---
+
+## Deprecated fields
+
+The following fields are no longer supported and will be ignored or cause a validation error:
+
+| Deprecated field | Section | Notes |
+|-----------------|---------|-------|
+| `enabled` | `[mcp]`, `[[roles]]`, `[[layers]]` | Removed; presence of the entry implies enabled |
+| `providers` | `[mcp]` | Replaced by `[[mcp.servers]]` array |
+| `enable_layers` | role config | Replaced by workflow references |
+| `enable_tools` | `[[layers]]` | Replaced by `[layers.mcp]` |
+| `builtin` | `[[layers]]` | Removed |
+
+Run `octomind config --validate` to find any remaining deprecated fields in your config.
+
+---
+
+## Verifying the migration
+
+After upgrading, validate the result:
+
+```bash
+octomind config --validate
+octomind config --show
+```
+
+Then start a session to confirm everything works:
+
+```bash
+octomind run
+```
+
+If you encounter errors, see [Common issues](/reference/common-issues) or enable debug logging for more detail:
+
+```bash
+octomind run --name test
+# then inside the session:
+# /loglevel debug
+```

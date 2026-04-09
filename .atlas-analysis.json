@@ -1,0 +1,105 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "Octomind",
+  "projectDescription": "A plug-and-play AI agent runtime that lets you run specialist agents for any domain with zero configuration via a community tap registry.",
+  "theme": "luma",
+  "primaryColor": "#040404",
+  "lightColor": "#ac54f4",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/tap-agents",
+              "concepts/sessions-and-compression",
+              "concepts/mcp-tools",
+              "concepts/roles-and-configuration"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/providers-and-models",
+              "guides/workflows-and-pipelines",
+              "guides/structured-output",
+              "guides/editor-integration"
+            ]
+          },
+          {
+            "group": "Integrations",
+            "pages": [
+              "integrations/websocket-server",
+              "integrations/acp-protocol",
+              "integrations/daemon-and-hooks",
+              "integrations/tap-system"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "CLI & Commands",
+            "pages": [
+              "reference/cli-reference",
+              "reference/session-commands"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "reference/config-reference",
+              "reference/environment-variables"
+            ]
+          },
+          {
+            "group": "Troubleshooting",
+            "pages": [
+              "reference/common-issues",
+              "reference/migration-guide"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Zero-setup tap agent registry — run specialist agents for any domain with one command",
+    "Runtime self-extension — agents can acquire new MCP server capabilities mid-session",
+    "Adaptive context compression — infinite sessions without context rot",
+    "13+ AI provider support with instant mid-session model switching",
+    "Multi-mode operation — interactive CLI, daemon, WebSocket server, ACP protocol",
+    "Built-in MCP tools: plan, mcp, agent, schedule, skill",
+    "Spending limits and real-time cost tracking per request and session",
+    "Deep TOML configuration — roles, workflows, pipelines, multi-step AI processing"
+  ],
+  "publicApiSurface": [
+    "octomind run [TAG] [MESSAGE]",
+    "octomind server [TAG]",
+    "octomind acp [TAG]",
+    "octomind tap [TAP] [PATH]",
+    "octomind untap <TAP>",
+    "octomind send",
+    "octomind config [OPTIONS]",
+    "octomind vars",
+    "octomind completion <SHELL>",
+    "MCP tool: plan",
+    "MCP tool: mcp",
+    "MCP tool: agent",
+    "MCP tool: schedule",
+    "MCP tool: skill"
+  ]
+}

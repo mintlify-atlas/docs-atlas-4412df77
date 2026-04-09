@@ -1,0 +1,331 @@
+---
+title: "CLI reference"
+description: "Complete reference for all octomind CLI commands, subcommands, and flags."
+---
+
+## Global flags
+
+| Flag | Description |
+|------|-------------|
+| `--help` | Show help for any command |
+| `--version` | Show the installed version |
+
+---
+
+## `octomind run`
+
+Start an interactive or non-interactive AI session.
+
+```
+octomind run [TAG] [FLAGS]
+```
+
+| Argument | Description |
+|----------|-------------|
+| `TAG` | Agent tag or role name (e.g., `developer`, `octomind:assistant`). Uses the `default` value from config if omitted. |
+
+### Flags
+
+| Flag | Short | Type | Default | Description |
+|------|-------|------|---------|-------------|
+| `--name` | `-n` | string | — | Named session identifier |
+| `--resume` | `-r` | string | — | Resume a specific session by name |
+| `--resume-recent` | | bool | false | Resume the most recent session |
+| `--format` | | string | `plain` | Output format: `plain` (default for pipe) or `jsonl` (structured JSON Lines) |
+| `--model` | `-m` | string | — | Override model in `provider:model` format |
+| `--daemon` | | bool | false | Daemon mode: stay alive after message and accept injected messages |
+| `--sandbox` | | bool | false | Restrict filesystem writes to the working directory |
+| `--hook` | | string | — | Activate a webhook hook by name. Can be specified multiple times. |
+| `--schema` | | string | — | Path to a JSON Schema file for structured output |
+
+### Examples
+
+<CodeGroup>
+
+```bash Interactive session
+# Default role
+octomind run
+
+# Specific role
+octomind run developer
+
+# Tap agent
+octomind run octomind:developer
+```
+
+```bash Non-interactive
+# Send a message via stdin and exit
+echo "Explain the auth module" | octomind run developer --format plain
+
+# Structured output with JSON schema
+echo "List all TODO items" | octomind run developer --schema todos.json --format jsonl
+```
+
+```bash Sessions
+# Named session
+octomind run --name feature-auth
+
+# Resume by name
+octomind run --resume feature-auth
+
+# Resume the most recent session
+octomind run --resume-recent
+```
+
+```bash Daemon mode
+# Stay alive and accept injected messages via stdin
+octomind run --name ci-watcher --daemon --format jsonl --hook github-push
+```
+
+```bash Model override
+octomind run -m anthropic:claude-sonnet-4
+```
+
+</CodeGroup>
+
+<Note>
+Non-interactive mode is triggered by setting `--format` and piping input via stdin. Use `--format jsonl` to get structured output suitable for scripts and pipelines.
+</Note>
+
+---
+
+## `octomind server`
+
+Start a WebSocket server for remote AI sessions.
+
+```
+octomind server [TAG] [FLAGS]
+```
+
+| Argument | Description |
+|----------|-------------|
+| `TAG` | Agent tag or role name |
+
+### Flags
+
+| Flag | Short | Type | Default | Description |
+|------|-------|------|---------|-------------|
+| `--host` | | string | `127.0.0.1` | Bind address |
+| `--port` | `-p` | u16 | `8080` | Port to listen on |
+| `--sandbox` | | bool | false | Restrict filesystem writes to the working directory |
+
+### Examples
+
+```bash
+# Default settings (localhost:8080)
+octomind server
+
+# Listen on all interfaces at a custom port
+octomind server --host 0.0.0.0 --port 9090
+
+# Use a specific role with sandbox enabled
+octomind server developer --sandbox
+```
+
+<Tip>
+See [WebSocket server](/integrations/websocket-server) for the full protocol reference and client integration guide.
+</Tip>
+
+---
+
+## `octomind acp`
+
+Run as an Agent Client Protocol (ACP) agent over stdio, for editor and tool integration.
+
+```
+octomind acp [TAG] [FLAGS]
+```
+
+| Argument | Description |
+|----------|-------------|
+| `TAG` | Agent tag or role name |
+
+### Flags
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--sandbox` | bool | false | Restrict filesystem writes to the working directory |
+
+### Examples
+
+```bash
+octomind acp developer
+octomind acp context_gatherer --sandbox
+```
+
+<Tip>
+See [ACP protocol](/integrations/acp-protocol) for the full message format and integration guide.
+</Tip>
+
+---
+
+## `octomind tap`
+
+Add or list registry taps — Homebrew-style sources for agent definitions.
+
+```
+octomind tap [TAP] [PATH]
+```
+
+| Argument | Description |
+|----------|-------------|
+| `TAP` | Tap identifier in `user/repo` format. Omit to list all currently installed taps. |
+| `PATH` | Optional local path. When provided, symlinks the local directory instead of cloning from GitHub. |
+
+### Examples
+
+```bash
+# List all installed taps
+octomind tap
+
+# Add a tap from GitHub
+octomind tap myorg/my-tap
+
+# Add a local tap (symlink — useful during development)
+octomind tap myorg/my-tap /path/to/local/tap
+```
+
+<Tip>
+See [Tap system](/integrations/tap-system) for how taps work and how to create your own.
+</Tip>
+
+---
+
+## `octomind untap`
+
+Remove a previously added tap.
+
+```
+octomind untap <TAP>
+```
+
+| Argument | Description |
+|----------|-------------|
+| `TAP` | Tap identifier to remove (`user/repo` format) |
+
+```bash
+octomind untap myorg/my-tap
+```
+
+---
+
+## `octomind vars`
+
+Show all template placeholder variables and their current resolved values.
+
+```
+octomind vars
+```
+
+Displays the resolved values for all variables available in system prompts and welcome messages, including `{{CWD}}`, `{{ROLE}}`, `{{DATE}}`, `{{SHELL}}`, `{{OS}}`, `{{BINARIES}}`, `{{GIT_STATUS}}`, and `{{README}}`.
+
+See [Environment variables](/reference/environment-variables) for the full list of template variables.
+
+---
+
+## `octomind send`
+
+Send a message to a running daemon session by name. The message can be provided as a positional argument or piped via stdin.
+
+```
+octomind send --name <NAME> [MESSAGE]
+```
+
+| Argument | Description |
+|----------|-------------|
+| `MESSAGE` | Optional message text. If omitted, reads from stdin. |
+
+### Flags
+
+| Flag | Short | Type | Default | Description |
+|------|-------|------|---------|-------------|
+| `--name` | `-n` | string | (required) | Name of the daemon session to send the message to |
+
+### Examples
+
+```bash
+# Pipe via stdin
+echo "Check build status" | octomind send --name ci-watcher
+
+# Pass as argument
+octomind send --name ci-watcher "Deploy to staging"
+```
+
+<Note>
+The target session must be running in daemon mode (`octomind run --daemon`). See [Daemon and hooks](/integrations/daemon-and-hooks) for details.
+</Note>
+
+---
+
+## `octomind config`
+
+Generate, view, validate, or update configuration.
+
+```
+octomind config [OPTIONS]
+```
+
+When called with no options, generates a default `config.toml` if one does not already exist.
+
+### Flags
+
+| Flag | Type | Description |
+|------|------|-------------|
+| `--show` | bool | Display current configuration with all defaults resolved |
+| `--validate` | bool | Validate configuration without making any changes |
+| `--upgrade` | bool | Upgrade config file to the latest version |
+| `--list-themes` | bool | List available markdown rendering themes |
+| `--model` | string | Set the root-level default model |
+| `--api-key` | string | Set an API key in `provider:key` format |
+| `--log-level` | string | Set the log level (`none`, `info`, `debug`) |
+| `--mcp-providers` | string | Set MCP providers |
+| `--mcp-server` | string | Add or configure an MCP server |
+| `--system` | string | Set a custom system prompt |
+| `--markdown-enable` | bool | Enable or disable markdown rendering |
+| `--markdown-theme` | string | Set the markdown theme |
+
+### Examples
+
+```bash
+# Generate default config (if it doesn't exist)
+octomind config
+
+# Show current settings with all defaults
+octomind config --show
+
+# Validate without making changes
+octomind config --validate
+
+# Upgrade config to the latest version
+octomind config --upgrade
+
+# List available markdown themes
+octomind config --list-themes
+
+# Set the default model
+octomind config --model openrouter:anthropic/claude-sonnet-4
+
+# Set an API key
+octomind config --api-key openrouter:sk-or-v1-...
+```
+
+<Tip>
+Run `octomind config --validate` after manually editing `config.toml` to catch syntax errors and invalid values before starting a session.
+</Tip>
+
+---
+
+## `octomind completion`
+
+Generate shell completion scripts.
+
+```
+octomind completion <SHELL>
+```
+
+| Shell | Install command |
+|-------|----------------|
+| Bash | `octomind completion bash > ~/.local/share/bash-completion/completions/octomind` |
+| Zsh | `octomind completion zsh > ~/.zfunc/_octomind` |
+| Fish | `octomind completion fish > ~/.config/fish/completions/octomind.fish` |
+| PowerShell | `octomind completion powershell > octomind.ps1` |

@@ -1,0 +1,196 @@
+---
+title: "Session commands"
+description: "All slash commands available within an interactive Octomind session."
+---
+
+Type any command at the session prompt. Commands start with `/`.
+
+---
+
+## Session management
+
+| Command | Description |
+|---------|-------------|
+| `/help` | Show all available commands with descriptions |
+| `/exit` or `/quit` | Exit the current session |
+| `/list [PAGE]` | List all saved sessions. Pass a page number for pagination. |
+| `/session [NAME]` | Switch to a different session by name. Without an argument, shows current session info. |
+| `/save` | Manually save the current session. Sessions are also auto-saved. |
+| `/clear` | Clear the terminal screen |
+
+---
+
+## Information and monitoring
+
+### `/info`
+
+Display comprehensive session statistics:
+
+- Token usage — input, output, cached, and reasoning tokens
+- Cost breakdown — per-request and cumulative
+- Cache savings — tokens saved and USD saved
+- Compression statistics (when compression has occurred)
+- Active model information
+
+### `/report`
+
+Generate a detailed usage report for the session with a per-request breakdown.
+
+### `/model [MODEL]`
+
+Show or change the current model. Without an argument, displays the active model. With an argument, switches to the specified model.
+
+```
+/model openai:gpt-4o
+/model anthropic:claude-sonnet-4
+```
+
+Models use `provider:model` format. See [Providers and models](/guides/providers-and-models) for the full list.
+
+### `/role [ROLE]`
+
+Show or change the current role. Without an argument, displays the active role.
+
+```
+/role assistant
+/role developer
+```
+
+### `/loglevel [LEVEL]`
+
+Change the log level for the current session. Options: `none`, `info`, `debug`.
+
+```
+/loglevel debug
+/loglevel none
+```
+
+---
+
+## Context management
+
+### `/context [FILTER]`
+
+View session context (message history). Available filters:
+
+| Filter | Description |
+|--------|-------------|
+| (none) | Show a summary of the context |
+| `all` | Show all messages |
+| `assistant` | Only assistant messages |
+| `user` | Only user messages |
+| `tool` | Only tool calls and results |
+| `large` | Only messages exceeding a token threshold |
+
+```
+/context
+/context tool
+/context large
+```
+
+### `/summarize`
+
+Compress conversation history using AI summarization. Reduces token usage while preserving key context. Use this when a session grows large and you want to continue efficiently.
+
+### `/truncate`
+
+Trim context by removing the oldest messages. More aggressive than `/summarize` — removes messages without summarizing them.
+
+### `/done`
+
+Mark the current task as complete. This triggers:
+
+- Plan completion (if a plan is active)
+- Force context compression
+- Lesson extraction and storage (when the `[learning]` system is enabled)
+
+<Tip>
+Use `/done` at the end of a focused work session to compress context and extract lessons before starting the next task.
+</Tip>
+
+---
+
+## Media
+
+### `/image <PATH>`
+
+Attach an image for AI analysis. Supports PNG, JPEG, GIF, and WebP.
+
+```
+/image screenshot.png
+/image /path/to/diagram.jpg
+```
+
+### `/video <PATH>`
+
+Attach a video for AI analysis.
+
+```
+/video demo.mp4
+```
+
+### `/copy`
+
+Copy the last assistant response to the clipboard.
+
+---
+
+## MCP and tools
+
+### `/mcp [ACTION] [ARGS]`
+
+Manage MCP servers at runtime.
+
+| Action | Description |
+|--------|-------------|
+| `/mcp` or `/mcp list` | List all configured MCP servers with their status |
+| `/mcp info` | Show detailed server information |
+| `/mcp health` | Force a health check on all servers |
+| `/mcp validate` | Validate the MCP configuration |
+| `/mcp add <name> <url>` | Add an HTTP server dynamically |
+| `/mcp enable <name>` | Enable a registered server |
+| `/mcp disable <name>` | Disable a server |
+| `/mcp remove <name>` | Remove a server |
+
+See [MCP tools](/concepts/mcp-tools) for how MCP servers work in Octomind.
+
+---
+
+## Commands, workflows, and prompts
+
+### `/run [COMMAND]`
+
+Execute a custom command defined in the `[[commands]]` section of `config.toml`. Without an argument, lists available commands.
+
+```
+/run reduce
+/run estimate
+```
+
+### `/workflow [NAME]`
+
+Execute a workflow. Without an argument, lists available workflows.
+
+```
+/workflow developer_workflow
+```
+
+See [Workflows and pipelines](/guides/workflows-and-pipelines) for how to define and use workflows.
+
+### `/prompt [NAME]`
+
+Inject a prompt template defined in the `[[prompts]]` section of `config.toml`. Without an argument, lists available prompts.
+
+```
+/prompt review
+/prompt explain
+```
+
+### `/plan [ACTION]`
+
+Manage the structured task plan.
+
+| Action | Description |
+|--------|-------------|
+| `/plan` or `/plan show` | Show the current plan with progress |
+| `/plan clear` | Reset or abort the current plan |

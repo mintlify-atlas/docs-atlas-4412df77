@@ -1,0 +1,298 @@
+---
+title: 'Sessions and compression'
+description: 'How Octomind manages conversations, persistent named sessions, and automatic context compression to keep long sessions sharp and affordable.'
+---
+
+A **session** is a persistent conversation with an AI agent. It holds the full message history, tool call results, cost tracking, and all context accumulated during a working session. Sessions can be named, paused, and resumed — so you never lose your thread.
+
+## Starting sessions
+
+```bash
+# Default role
+octomind run
+
+# Specific role by name
+octomind run developer
+
+# Tap agent
+octomind run developer:rust
+octomind run octomind:assistant
+
+# Named session (resume it later)
+octomind run --name feature-auth
+
+# Model override for this session only
+octomind run -m anthropic:claude-sonnet-4
+```
+
+## Session modes
+
+Octomind supports three distinct session modes depending on how you want to interact:
+
+<CardGroup cols={3}>
+  <Card title="Interactive" icon="terminal">
+    Default mode. Full terminal UI with colors, markdown rendering, and animations. Your daily driver for any domain.
+  </Card>
+  <Card title="Non-interactive (pipe)" icon="arrow-right-arrow-left">
+    Pass `--format plain` or `--format jsonl`. Reads input from stdin, writes output to stdout. Ideal for CI/CD pipelines and shell scripts.
+  </Card>
+  <Card title="Daemon" icon="clock">
+    Pass `--daemon` to keep a session alive in the background. Send messages to it from anywhere using `octomind send`.
+  </Card>
+</CardGroup>
+
+### Output formats
+
+| Format | Use case |
+|--------|----------|
+| Interactive (default) | Terminal with colors, markdown, animations |
+| `--format plain` | Piped output, shell scripts |
+| `--format jsonl` | Structured JSON Lines for automation and pipelines |
+
+### Daemon mode
+
+```bash
+# Start a background agent
+octomind run --name ci-watcher --daemon --format jsonl
+
+# Send messages to it from anywhere
+echo "Check build status" | octomind send --name ci-watcher
+```
+
+See [Daemon and hooks](/integrations/daemon-and-hooks) for webhook integration details.
+
+## Session lifecycle
+
+<Steps>
+  <Step title="Start">
+    Launch a session with `octomind run`. Octomind loads your role config, starts configured MCP servers, and presents the session prompt.
+  </Step>
+  <Step title="Interact">
+    Work with the agent. Every exchange — messages, tool calls, results — is accumulated in session history and tracked for cost.
+  </Step>
+  <Step title="Save">
+    Sessions auto-save on exit. You can also save manually at any time:
+    ```
+    /save
+    ```
+  </Step>
+  <Step title="Resume">
+    Pick up exactly where you left off, with full context intact:
+    ```bash
+    octomind run --resume feature-auth
+
+    # Or resume the most recent session
+    octomind run --resume-recent
+    ```
+  </Step>
+</Steps>
+
+Sessions are stored as JSON files at `~/.local/share/octomind/sessions/`. Each file contains the full conversation history, tool calls, and metadata.
+
+## Named sessions and navigation
+
+```bash
+# Start a named session
+octomind run --name my-feature
+
+# Resume by name
+octomind run --resume my-feature
+
+# Resume the most recent session
+octomind run --resume-recent
+```
+
+Inside a running session, you can list and switch sessions without exiting:
+
+```
+/list           # List all sessions
+/list 2         # Page 2
+/session feature-auth   # Switch to a different session
+```
+
+## Context management
+
+As sessions grow, you can manage context manually or let automatic compression handle it.
+
+### Manual context commands
+
+| Command | Effect |
+|---------|--------|
+| `/summarize` | AI-powered compression of session history |
+| `/truncate` | Remove the oldest messages from context |
+| `/done` | Complete the current task with cleanup and summary |
+| `/context` | View the current context |
+| `/context large` | Show only large messages |
+
+### Custom instruction files
+
+Octomind auto-loads project-specific context files at session start:
+
+- **`INSTRUCTIONS.md`** — loaded as a user message at the start of new sessions
+- **`CONSTRAINTS.md`** — appended to every user request in `<constraints>` tags
+
+Configure the filenames in `config.toml`:
+
+```toml config.toml
+custom_instructions_file_name = "INSTRUCTIONS.md"
+custom_constraints_file_name = "CONSTRAINTS.md"
+```
+
+## Adaptive context compression
+
+Octomind automatically compresses session history when context grows large. The compression system is cache-aware, economically rational, and fully automatic — you never have to think about it.
+
+### How it works
+
+The compression engine runs a continuous cost-benefit analysis in the background:
+
+1. **Monitor** — tracks token usage against configurable pressure-level thresholds
+2. **Decide** — calculates whether compression would save money before paying for it
+3. **Compress** — compresses older exchanges while keeping recent context intact
+4. **Retain** — extracts and preserves critical knowledge across compressions
+
+### Pressure-level system
+
+Compression strength scales automatically with context size:
+
+| Token count | Compression ratio | Effect |
+|-------------|-------------------|--------|
+| 50,000+ | 2.0x | Light — 50% reduction |
+| 100,000+ | 4.0x | Medium — 75% reduction |
+| 150,000+ | 8.0x | Aggressive — 87.5% reduction |
+
+The highest matched threshold determines compression strength. These are configurable:
+
+```toml config.toml
+[[compression.pressure_levels]]
+threshold = 50000
+target_ratio = 2.0   # Light: 50% reduction
+
+[[compression.pressure_levels]]
+threshold = 100000
+target_ratio = 4.0   # Medium: 75% reduction
+
+[[compression.pressure_levels]]
+threshold = 150000
+target_ratio = 8.0   # Aggressive: 87.5% reduction
+```
+
+### Cache-aware economics
+
+Before compressing, the system calculates net benefit:
+
+```
+net_benefit =
+    (cost of remaining turns with full context)
+  - (compression cost + cache invalidation cost + cost of remaining turns with compressed context)
+```
+
+- **If net\_benefit > 0**: Compress — saves money.
+- **If net\_benefit &lt;= 0**: Skip — compression would cost more than it saves.
+
+<Note>
+Cache reads cost 0.1x the base token price (90% savings). Cache writes cost 1.25x. The compression engine accounts for cache invalidation when deciding whether to compress.
+</Note>
+
+### Exponential cooldown
+
+To prevent compression loops during tool-heavy operations, consecutive compressions require increasing token growth before re-triggering:
+
+| Consecutive compressions | Required growth before re-compression |
+|--------------------------|---------------------------------------|
+| 1st | 10% |
+| 2nd | 20% |
+| 3rd | 40% |
+| 4th+ | 80–100% (capped) |
+
+The cooldown resets when you send a new message.
+
+### Structured preservation
+
+The compression system is designed to keep what matters and discard what doesn't:
+
+- **Last 4 turns** (2 exchanges) always remain uncompressed
+- **Semantic grouping** preserves related messages together
+- **Importance weighting** prioritizes recent and tool-related messages
+- **Discourse flow** maintains reasoning chains
+
+### Knowledge retention
+
+Each compression may extract critical knowledge — decisions made, constraints established, architectural choices, file references. The last N entries (default: 10) are injected into every subsequent compression so the agent never loses essential context across a long session.
+
+```toml config.toml
+[compression]
+knowledge_retention = 10   # Keep last 10 critical knowledge entries
+```
+
+### Compression configuration
+
+<CodeGroup>
+
+```toml Full compression config
+[compression]
+hints_enabled = true
+hints_pressure_threshold = 0.7
+hints_min_interval = 5
+knowledge_retention = 10
+
+[[compression.pressure_levels]]
+threshold = 50000
+target_ratio = 2.0
+
+[[compression.pressure_levels]]
+threshold = 100000
+target_ratio = 4.0
+
+[[compression.pressure_levels]]
+threshold = 150000
+target_ratio = 8.0
+
+[compression.decision]
+model = "anthropic:claude-haiku-4-5"
+max_tokens = 16000
+temperature = 0.3
+top_p = 1.0
+top_k = 0
+max_retries = 1
+retry_timeout = 30
+ignore_cost = false
+```
+
+</CodeGroup>
+
+Use a fast, cheap model for compression decisions — the default `anthropic:claude-haiku-4-5` costs ~$0.0003 per decision, roughly 10x cheaper than Sonnet.
+
+## Monitoring cost and compression
+
+Use `/info` inside any session to see real-time usage:
+
+```
+/info
+```
+
+This shows:
+
+- Token counts (input, output, cached, reasoning)
+- Cost per request and cumulative session cost
+- Cache savings
+- Compression statistics (total compressions, average reduction, tokens saved)
+
+### Setting spending limits
+
+```toml config.toml
+max_session_spending_threshold = 5.0    # USD — prompt before continuing
+max_request_spending_threshold = 1.0    # USD — stop if a single request exceeds this
+```
+
+## Multimodal input
+
+Attach images or video for AI analysis in any session:
+
+```
+/image screenshot.png
+/image /path/to/diagram.jpg
+/video demo.mp4
+```
+
+Supported image formats: PNG, JPEG, GIF, WebP. Vision support depends on the current model — use `/model` to check or switch.

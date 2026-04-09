@@ -1,97 +1,107 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Octomind"
+description: "Specialist AI agents that just work. The open-source runtime for community-built experts — any domain, zero setup."
 ---
 
-## Setting up
+Run a specialist AI agent for any domain with a single command. No configuration required.
 
-Get your documentation site up and running in minutes.
+```bash
+octomind run developer:rust       # Senior Rust dev, full toolchain pre-wired
+octomind run doctor:blood         # Medical lab analyst, reads your actual results
+octomind run devops:kubernetes    # K8s operator with kubectl + helm ready
+octomind run security:pentest     # Security specialist, offensive tooling attached
+```
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Go from zero to a running AI session in under 5 minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/installation">
+    Install Octomind on macOS or Linux with one command.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Tap Agents" icon="plug" href="/concepts/tap-agents">
+    Learn how community-built specialist agents work and how to use them.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="CLI Reference" icon="terminal" href="/reference/cli-reference">
+    Full reference for every command, flag, and option.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What is Octomind?
 
-Everything you need to create world-class documentation.
+Octomind is a **runtime for specialist AI agents**. Instead of spending 45 minutes configuring MCP servers, system prompts, and tool permissions, you run a community-built agent that has all of that pre-wired by a domain expert.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+Each agent in the tap registry is a complete, battle-tested configuration:
 
-## Need inspiration?
+- The optimal model for that field
+- The right MCP servers pre-wired (databases, APIs, domain tools)
+- A specialist system prompt written by someone who knows the domain
+- Tool permissions scoped correctly
+- Dependencies that auto-install on first run
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+**Not a prompt file. Not a skill injection. The full stack, ready to run.**
+
+## Core capabilities
+
+<CardGroup cols={2}>
+  <Card title="MCP Tools" icon="wrench" href="/concepts/mcp-tools">
+    Built-in tools for task planning, dynamic server management, sub-agent spawning, and scheduling.
+  </Card>
+  <Card title="Sessions & Compression" icon="brain" href="/concepts/sessions-and-compression">
+    Infinite sessions with adaptive context compression — never lose context again.
+  </Card>
+  <Card title="Roles & Configuration" icon="sliders" href="/concepts/roles-and-configuration">
+    Per-role model selection, system prompts, MCP servers, and tool permissions.
+  </Card>
+  <Card title="Providers & Models" icon="microchip" href="/guides/providers-and-models">
+    13+ AI providers. Switch models mid-session without losing context.
+  </Card>
+  <Card title="Workflows & Pipelines" icon="diagram-project" href="/guides/workflows-and-pipelines">
+    Multi-step AI processing with planner-executor separation.
+  </Card>
+  <Card title="Integrations" icon="puzzle-piece" href="/integrations/websocket-server">
+    WebSocket server, ACP protocol, daemon mode, and webhook hooks.
+  </Card>
+</CardGroup>
+
+## How it works
+
+<Steps>
+  <Step title="Install Octomind">
+    One-line install. Single Rust binary. No runtime dependencies.
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
+    ```
+  </Step>
+  <Step title="Set an API key">
+    Use OpenRouter for access to all providers, or set a specific provider key.
+    ```bash
+    export OPENROUTER_API_KEY="your_key"
+    ```
+  </Step>
+  <Step title="Run a specialist agent">
+    Pick a community-built agent from the tap registry and run it instantly.
+    ```bash
+    octomind run developer:rust
+    ```
+  </Step>
+  <Step title="Get to work">
+    You're in an interactive session with a fully configured specialist. Ask it anything in your domain.
+  </Step>
+</Steps>
+
+## Runtime self-extension
+
+Octomind agents can **acquire new capabilities and spawn specialist sub-agents mid-session** — without any restart or config change.
+
+```
+User: "Cross-reference our Postgres metrics with the deployment log and find the anomaly"
+
+Agent:
+  → Uses mcp tool: registers + enables a Postgres MCP server on the fly
+  → Uses agent tool: spawns a log_reader sub-agent for the deployment log
+  → Both run in parallel, results merged
+  → Presents the analysis
+```
+
+No other tool lets the AI extend its own capabilities at runtime. This is the octopus advantage: eight arms, infinite domains, one coordinated mind.

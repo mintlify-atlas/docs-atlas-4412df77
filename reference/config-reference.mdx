@@ -1,0 +1,680 @@
+---
+title: "Configuration reference"
+description: "Complete field-by-field reference for the Octomind config.toml file."
+---
+
+The configuration file lives at:
+
+```
+~/.local/share/octomind/config/config.toml
+```
+
+Override the location with the `OCTOMIND_CONFIG_PATH` environment variable.
+
+Run `octomind config --show` to display the current configuration with all defaults resolved. Run `octomind config --validate` to check for errors.
+
+<Note>
+Octomind supports split-file configuration. All `*.toml` files in the config directory are merged: `config.toml` loads first, then other files alphabetically. Arrays of tables (e.g., `[[mcp.servers]]`) are concatenated. Scalar values are overridden by later files. This lets you organize config by concern — for example, `mcp-github.toml` or `layers-custom.toml`.
+</Note>
+
+---
+
+## Root-level settings
+
+<ParamField path="version" type="u32" default="1">
+  Config format version. Do not modify. Used for automatic upgrades via `octomind config --upgrade`.
+</ParamField>
+
+<ParamField path="log_level" type="string" default='"none"'>
+  Logging verbosity. Options: `"none"`, `"info"`, `"debug"`.
+</ParamField>
+
+<ParamField path="model" type="string" default='"openrouter:anthropic/claude-sonnet-4"'>
+  Default model for all operations in `provider:model` format. See [Providers and models](/guides/providers-and-models).
+</ParamField>
+
+<ParamField path="default" type="string" default='"octomind:assistant"'>
+  Default tag used when no `TAG` is passed to `octomind run`, `octomind acp`, or `octomind server`. Can be a role name (e.g., `"developer"`) or a tap agent (e.g., `"octomind:assistant"`).
+</ParamField>
+
+<ParamField path="max_tokens" type="u32" default="16384">
+  Global maximum tokens for all operations.
+</ParamField>
+
+<ParamField path="custom_instructions_file_name" type="string" default='"INSTRUCTIONS.md"'>
+  File automatically loaded as a user message in new sessions. Path is relative to the project root. Set to `""` to disable.
+</ParamField>
+
+<ParamField path="custom_constraints_file_name" type="string" default='"CONSTRAINTS.md"'>
+  File content appended to each user request inside `<constraints>` tags. Path is relative to the project root. Set to `""` to disable.
+</ParamField>
+
+<ParamField path="sandbox" type="bool" default="false">
+  Restrict filesystem writes to the current working directory. Supported on Linux (Landlock, kernel 5.13+) and macOS (Seatbelt). Also available as `--sandbox` CLI flag.
+</ParamField>
+
+---
+
+## Performance and limits
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `mcp_response_warning_threshold` | u32 | `10000` | Warn when an MCP tool response exceeds this token count. `0` = disable warnings. |
+| `mcp_response_tokens_threshold` | u32 | `0` | Hard limit on MCP response tokens. Responses are truncated when exceeded. `0` = unlimited. |
+| `max_session_tokens_threshold` | u32 | `0` | Maximum tokens per session before truncation kicks in. `0` = disabled. |
+| `cache_tokens_threshold` | u32 | `2048` | Cache responses that exceed this token count. `0` = no caching. |
+| `cache_timeout_seconds` | u32 | `240` | Cache lifetime in seconds. |
+| `use_long_system_cache` | bool | `true` | Use a longer cache lifetime for system messages. |
+| `max_retries` | u32 | `1` | Retry attempts for API calls. |
+| `retry_timeout` | u32 | `30` | Base timeout in seconds for exponential backoff. |
+
+---
+
+## User interface
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enable_markdown_rendering` | bool | `true` | Pretty-print AI responses with markdown rendering. |
+| `markdown_theme` | string | `"default"` | Rendering theme. Options: `"default"`, `"dark"`, `"light"`, `"ocean"`, `"solarized"`, `"monokai"`. Use `octomind config --list-themes` to see all. |
+| `max_session_spending_threshold` | f64 | `0.0` | USD spending limit per session. Prompts before continuing when exceeded. `0.0` = no limit. |
+| `max_request_spending_threshold` | f64 | `0.0` | USD spending limit per request. Stops execution when exceeded. `0.0` = no limit. |
+
+---
+
+## `[capabilities]`
+
+Map of capability name to provider override. Used by tap agents to route specific capabilities to different providers.
+
+```toml
+[capabilities]
+codesearch = "octocode"  # uses capabilities/codesearch/octocode.toml
+```
+
+Empty by default. Each key maps to a provider TOML file within the tap's `capabilities/` directory.
+
+---
+
+## `[taps]`
+
+Map of tap agent tag to model override. Assign a preferred model for specific tap agents.
+
+```toml
+[taps]
+"developer:rust" = "ollama:glm-5"
+"octomind:assistant" = "openai:gpt-4o"
+```
+
+**Model resolution priority:** CLI `--model` flag → `[taps]` override → role's `model` field → global `model`.
+
+Empty by default. Only applies to tap agents (tags containing `:`). Plain role names use the role's `model` field or the global `model`.
+
+---
+
+## `[[roles]]`
+
+Define custom roles that override or extend tap-provided agents.
+
+<ParamField path="name" type="string" required>
+  Role identifier, e.g., `"developer"` or `"assistant"`.
+</ParamField>
+
+<ParamField path="model" type="string">
+  Model override for this role in `provider:model` format.
+</ParamField>
+
+<ParamField path="system" type="string">
+  System prompt. Supports [template variables](/reference/environment-variables#template-variables).
+</ParamField>
+
+<ParamField path="welcome" type="string">
+  Welcome message shown at session start. Supports template variables.
+</ParamField>
+
+<ParamField path="temperature" type="f64">
+  Sampling temperature (0.0–2.0).
+</ParamField>
+
+<ParamField path="top_p" type="f64">
+  Nucleus sampling (0.0–1.0).
+</ParamField>
+
+<ParamField path="top_k" type="u32">
+  Top-k token limit (1–1000).
+</ParamField>
+
+<ParamField path="workflow" type="string">
+  Workflow name to activate automatically for this role.
+</ParamField>
+
+<ParamField path="pipeline" type="string">
+  Pipeline name to activate for this role (runs before the workflow).
+</ParamField>
+
+### `[roles.mcp]`
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `server_refs` | string[] | `[]` | MCP server names to enable for this role |
+| `allowed_tools` | string[] | `[]` | Tool access patterns. Empty = all tools. Supports wildcards: `"core:*"`, `"filesystem:view"` |
+
+```toml
+[[roles]]
+name = "assistant"
+temperature = 0.3
+top_p = 0.7
+top_k = 20
+system = """
+You are helpful and knowledgeable assistant.
+Working directory: {{CWD}}
+"""
+welcome = "Hello! Ready to help. Working in {{CWD}} (Role: {{ROLE}})"
+
+[roles.mcp]
+server_refs = ["core", "filesystem", "agent"]
+allowed_tools = ["core:*", "filesystem:*", "agent:*"]
+```
+
+---
+
+## `[mcp]`
+
+Global MCP (Model Context Protocol) configuration.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `allowed_tools` | string[] | `[]` | Global tool restrictions. Empty = no restrictions. Used as fallback when a role does not specify its own. |
+
+### `[[mcp.servers]]`
+
+Define MCP servers. Three types are supported: `builtin`, `http`, and `stdio`.
+
+#### Common fields
+
+<ParamField path="name" type="string" required>
+  Unique server identifier.
+</ParamField>
+
+<ParamField path="type" type="string" required>
+  Server type: `"builtin"`, `"http"`, or `"stdio"`.
+</ParamField>
+
+<ParamField path="timeout_seconds" type="u32" default="30">
+  Response timeout in seconds.
+</ParamField>
+
+<ParamField path="tools" type="string[]">
+  Tool filter. Empty = all tools. Supports wildcards, e.g., `"github_*"`.
+</ParamField>
+
+<ParamField path="auto_bind" type="string[]">
+  Role names to automatically include this server for.
+</ParamField>
+
+#### HTTP-specific fields
+
+<ParamField path="url" type="string" required>
+  Server endpoint URL.
+</ParamField>
+
+<ParamField path="auth_token" type="string">
+  Static bearer token for authentication.
+</ParamField>
+
+#### Stdio-specific fields
+
+<ParamField path="command" type="string" required>
+  Executable to run as the MCP server.
+</ParamField>
+
+<ParamField path="args" type="string[]">
+  Arguments to pass to the command.
+</ParamField>
+
+#### `[mcp.servers.oauth]`
+
+OAuth 2.1 + PKCE authentication for HTTP servers.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `client_id` | string | yes | OAuth client ID |
+| `client_secret` | string | yes | OAuth client secret |
+| `authorization_url` | string | yes | Authorization endpoint (must be HTTPS or localhost) |
+| `token_url` | string | yes | Token exchange endpoint (must be HTTPS or localhost) |
+| `callback_url` | string | no | Local callback URL (default: `http://localhost:34567/oauth/callback`) |
+| `scopes` | string[] | no | OAuth scopes to request |
+| `refresh_buffer_seconds` | u32 | no | Seconds before expiry to refresh token (default: 300, minimum: 60) |
+
+<CodeGroup>
+
+```toml Builtin and stdio servers
+[mcp]
+allowed_tools = []
+
+[[mcp.servers]]
+name = "core"
+type = "builtin"
+timeout_seconds = 30
+tools = []
+
+[[mcp.servers]]
+name = "octocode"
+type = "stdio"
+command = "octocode"
+args = ["mcp", "--path=."]
+timeout_seconds = 240
+tools = []
+```
+
+```toml HTTP server with OAuth
+[[mcp.servers]]
+name = "github_mcp"
+type = "http"
+url = "https://api.github.com/mcp"
+timeout_seconds = 30
+tools = []
+
+[mcp.servers.oauth]
+client_id = "your-oauth-client-id"
+client_secret = "your-oauth-client-secret"
+authorization_url = "https://github.com/login/oauth/authorize"
+token_url = "https://github.com/login/oauth/access_token"
+callback_url = "http://localhost:34567/oauth/callback"
+scopes = ["repo", "read:org"]
+```
+
+</CodeGroup>
+
+See [MCP tools](/concepts/mcp-tools) for a full integration guide.
+
+---
+
+## `[[hooks]]`
+
+Webhook HTTP listeners that pipe incoming payloads through a script and inject the output into a session as a user message.
+
+| Field | Type | Required | Default | Description |
+|-------|------|----------|---------|-------------|
+| `name` | string | yes | — | Unique hook identifier |
+| `bind` | string | yes | — | HTTP server bind address, e.g., `"0.0.0.0:9876"` |
+| `script` | string | yes | — | Path to the executable script |
+| `timeout` | u32 | no | `30` | Script execution timeout in seconds (1–3600) |
+
+```toml
+[[hooks]]
+name = "github-push"
+bind = "0.0.0.0:9876"
+script = "/path/to/process-github-push.sh"
+timeout = 30
+```
+
+See [Daemon and hooks](/integrations/daemon-and-hooks) for full webhook setup.
+
+---
+
+## `[[pipelines]]`
+
+Deterministic script-driven processing steps that run before workflows.
+
+<ParamField path="name" type="string" required>
+  Pipeline identifier.
+</ParamField>
+
+<ParamField path="description" type="string" required>
+  Human-readable description.
+</ParamField>
+
+### `[[pipelines.steps]]`
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | yes | Step identifier |
+| `type` | string | yes | `"once"`, `"loop"`, `"foreach"`, or `"conditional"` |
+| `command` | string | conditional | Script path to execute (required for `once` and `conditional`) |
+| `exit_pattern` | string | conditional | Regex to stop a loop (required for `loop`) |
+| `parse_pattern` | string | conditional | Regex to extract items (required for `foreach`) |
+| `max_iterations` | u32 | no | Maximum loop iterations (default: 10) |
+| `condition_pattern` | string | conditional | Regex for conditional branching |
+| `on_match` | string[] | no | Commands to run when condition matches |
+| `on_no_match` | string[] | no | Commands to run when condition does not match |
+| `timeout` | u64 | no | Script timeout in seconds (default: 30, max: 3600) |
+
+Substeps are nested as `[[pipelines.steps.substeps]]` with the same schema.
+
+```toml
+[[pipelines]]
+name = "context_pipeline"
+description = "Gather context before AI processing"
+
+[[pipelines.steps]]
+name = "detect_files"
+type = "once"
+command = "./scripts/detect-files.sh"
+timeout = 30
+
+[[pipelines.steps]]
+name = "enrich"
+type = "once"
+command = "./scripts/enrich-context.py"
+timeout = 60
+```
+
+---
+
+## `[[workflows]]`
+
+Multi-step AI processing workflows.
+
+<ParamField path="name" type="string" required>
+  Workflow identifier.
+</ParamField>
+
+<ParamField path="description" type="string" required>
+  Human-readable description.
+</ParamField>
+
+### `[[workflows.steps]]`
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | yes | Step identifier |
+| `type` | string | yes | `"once"`, `"loop"`, `"foreach"`, `"conditional"`, or `"parallel"` |
+| `layer` | string | conditional | Layer name (required for `once` and `conditional`) |
+| `exit_pattern` | string | conditional | Regex to stop a loop (required for `loop`) |
+| `parse_pattern` | string | conditional | Regex to extract items (required for `foreach`) |
+| `max_iterations` | u32 | no | Maximum loop iterations |
+| `condition_pattern` | string | conditional | Regex for conditional branching |
+
+Substeps are nested as `[[workflows.steps.substeps]]` with the same schema.
+
+```toml
+[[workflows]]
+name = "developer_workflow"
+description = "Two-stage workflow: refine task, then research context"
+
+[[workflows.steps]]
+name = "refine"
+type = "once"
+layer = "task_refiner"
+
+[[workflows.steps]]
+name = "research"
+type = "once"
+layer = "task_researcher"
+```
+
+See [Workflows and pipelines](/guides/workflows-and-pipelines) for detailed examples.
+
+---
+
+## `[[layers]]`
+
+AI processing layers used by workflows, commands, and agents.
+
+<ParamField path="name" type="string" required>
+  Layer identifier.
+</ParamField>
+
+<ParamField path="description" type="string" required>
+  Human-readable description. Used in help output and MCP tool descriptions.
+</ParamField>
+
+<ParamField path="model" type="string" required>
+  Model in `provider:model` format.
+</ParamField>
+
+<ParamField path="max_tokens" type="u32" required>
+  Maximum response tokens. `0` = use the model's default.
+</ParamField>
+
+<ParamField path="system_prompt" type="string">
+  System prompt for this layer. Supports `{{CONTEXT}}` and `{{SYSTEM}}` template variables.
+</ParamField>
+
+<ParamField path="temperature" type="f64">
+  Sampling temperature (0.0–2.0).
+</ParamField>
+
+<ParamField path="top_p" type="f64">
+  Nucleus sampling (0.0–1.0).
+</ParamField>
+
+<ParamField path="top_k" type="u32">
+  Top-k token limit (1–200).
+</ParamField>
+
+<ParamField path="input_mode" type="string">
+  How input is fed to the layer: `"first"`, `"last"`, or `"all"`.
+</ParamField>
+
+<ParamField path="output_mode" type="string">
+  How the layer output affects the session: `"none"`, `"append"`, or `"replace"`.
+</ParamField>
+
+<ParamField path="output_role" type="string">
+  Role assigned to output messages: `"assistant"` or `"user"`.
+</ParamField>
+
+### `[layers.mcp]`
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `server_refs` | string[] | `[]` | MCP servers available to this layer |
+| `allowed_tools` | string[] | `[]` | Allowed tools for this layer |
+
+### `[layers.parameters]`
+
+Custom key-value parameters accessible in system prompts via `{{PARAM:key}}`.
+
+```toml
+[[layers]]
+name = "task_refiner"
+description = "Refines and clarifies user requests"
+model = "openrouter:openai/gpt-4.1-mini"
+max_tokens = 2048
+system_prompt = "You are a query processor. {{CONTEXT}}"
+temperature = 0.3
+top_p = 0.7
+top_k = 20
+input_mode = "last"
+output_mode = "none"
+output_role = "assistant"
+
+[layers.mcp]
+server_refs = []
+allowed_tools = []
+
+[layers.parameters]
+```
+
+---
+
+## `[[commands]]`
+
+Custom commands triggered with `/run <command_name>`. Uses the same schema as `[[layers]]`.
+
+```toml
+[[commands]]
+name = "reduce"
+description = "Compress session history for cost optimization"
+model = "openrouter:openai/o4-mini"
+max_tokens = 0
+system_prompt = "You are a Session History Reducer... {{CONTEXT}}"
+temperature = 0.3
+top_p = 0.7
+top_k = 20
+input_mode = "all"
+output_mode = "replace"
+output_role = "assistant"
+
+[commands.mcp]
+server_refs = []
+allowed_tools = []
+
+[commands.parameters]
+```
+
+---
+
+## `[[agents]]`
+
+Specialized AI agents using the ACP protocol. Each agent becomes an MCP tool named `agent_<name>`.
+
+<ParamField path="name" type="string" required>
+  Agent identifier. The MCP tool name becomes `agent_<name>`.
+</ParamField>
+
+<ParamField path="description" type="string" required>
+  MCP tool description shown to the AI.
+</ParamField>
+
+<ParamField path="command" type="string" required>
+  Shell command that starts an ACP server over stdio.
+</ParamField>
+
+<ParamField path="workdir" type="string" default='"."'>
+  Working directory for the subprocess.
+</ParamField>
+
+```toml
+[[agents]]
+name = "context_gatherer"
+description = "Gather detailed context from files and codebase."
+command = "octomind acp context_gatherer"
+workdir = "."
+```
+
+---
+
+## `[[prompts]]`
+
+Reusable prompt templates accessible via `/prompt <name>`.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | yes | Prompt identifier |
+| `description` | string | yes | Shown in the `/prompt` list |
+| `prompt` | string | yes | Prompt text injected into the session |
+
+```toml
+[[prompts]]
+name = "review"
+description = "Request code review with focus on best practices"
+prompt = """Please review the code above focusing on:
+- Code quality and best practices
+- Security considerations
+- Performance implications"""
+```
+
+---
+
+## `[compression]`
+
+Automatic context compression system. See [Sessions and compression](/concepts/sessions-and-compression).
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `hints_enabled` | bool | `true` | Enable the compression hint system |
+| `hints_pressure_threshold` | f64 | `0.7` | Context pressure ratio (0.0–1.0) at which hints start appearing |
+| `hints_min_interval` | u32 | `5` | Minimum tool executions between hints |
+| `knowledge_retention` | u32 | `10` | Maximum critical knowledge entries retained across compressions |
+
+### `[[compression.pressure_levels]]`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `threshold` | u64 | Token count that triggers this compression level |
+| `target_ratio` | f64 | Compression strength: `2.0` = 50% reduction, `4.0` = 75%, `8.0` = 87.5% |
+
+### `[compression.decision]`
+
+Model used for compression decisions and summary generation.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `model` | string | `"anthropic:claude-haiku-4-5"` | A fast, inexpensive model is recommended |
+| `max_tokens` | u32 | `16000` | Max tokens for the decision and summary |
+| `temperature` | f64 | `0.3` | Lower value = more consistent decisions |
+| `top_p` | f64 | `1.0` | Nucleus sampling |
+| `top_k` | u32 | `0` | Top-k sampling (`0` = disabled) |
+| `max_retries` | u32 | `1` | Retry attempts |
+| `retry_timeout` | u32 | `30` | Retry backoff base in seconds |
+| `ignore_cost` | bool | `false` | When `true`, compression cost is not tracked |
+
+```toml
+[compression]
+hints_enabled = true
+hints_pressure_threshold = 0.7
+hints_min_interval = 5
+knowledge_retention = 10
+
+[[compression.pressure_levels]]
+threshold = 50000
+target_ratio = 2.0
+
+[[compression.pressure_levels]]
+threshold = 100000
+target_ratio = 4.0
+
+[[compression.pressure_levels]]
+threshold = 150000
+target_ratio = 8.0
+
+[compression.decision]
+model = "anthropic:claude-haiku-4-5"
+max_tokens = 16000
+temperature = 0.3
+top_p = 1.0
+top_k = 0
+max_retries = 1
+retry_timeout = 30
+ignore_cost = false
+```
+
+---
+
+## `[learning]`
+
+Cross-session adaptive learning. Extracts lessons from sessions and injects relevant ones into future sessions.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Enable the learning system |
+| `model` | string | `"anthropic:claude-haiku-4-5"` | Model for extraction and retrieval calls |
+| `backend` | string | `"file"` | Storage backend: `"file"` or `"mcp"` |
+| `min_messages_for_intermediate` | u32 | `3` | Minimum user messages before intermediate learning triggers |
+| `max_inject` | u32 | `10` | Maximum lessons injected into the system prompt per session |
+
+### `[learning.store]` (MCP backend only)
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `tool` | string | MCP tool name for storing lessons |
+| `field_map` | table | Maps canonical fields to MCP argument names. Empty string = omit the field. |
+
+### `[learning.retrieve]` (MCP backend only)
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `tool` | string | MCP tool name for retrieving lessons |
+| `field_map` | table | Maps canonical fields to MCP argument names. Empty string = omit the field. |
+
+---
+
+## Template variables
+
+Available in `system`, `welcome`, and `system_prompt` fields:
+
+| Variable | Description |
+|----------|-------------|
+| `{{CWD}}` | Current working directory |
+| `{{ROLE}}` | Active role name |
+| `{{DATE}}` | Current date |
+| `{{SHELL}}` | User's shell |
+| `{{OS}}` | Operating system |
+| `{{BINARIES}}` | Available binary tools on PATH |
+| `{{GIT_STATUS}}` | Git repository status |
+| `{{README}}` | Contents of `README.md` in the project root |
+| `{{CONTEXT}}` | Session context (for layer system prompts) |
+| `{{SYSTEM}}` | Parent system prompt (for layer system prompts) |
+
+Run `octomind vars` to see the current resolved values for all variables.

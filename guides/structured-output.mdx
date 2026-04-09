@@ -1,0 +1,146 @@
+---
+title: "Structured output"
+description: "Force AI responses to conform to a JSON Schema for automation, CI/CD pipelines, and shell script integration."
+---
+
+Structured output constrains the AI to respond with JSON that matches a schema you define. This makes Octomind suitable for automation workflows, CI/CD pipelines, and any context where machine-readable output is required.
+
+## How it works
+
+When you pass `--schema` to Octomind:
+
+1. The schema file is loaded and validated as JSON at startup.
+2. The schema is passed to the provider using its native structured output API.
+3. The AI is constrained to respond only with JSON that matches the schema.
+4. Markdown rendering is disabled — responses are returned as raw JSON.
+5. Strict mode is always enabled: non-conforming responses are rejected.
+
+## Defining a schema
+
+Create a JSON Schema file describing the shape of the response you want:
+
+```json todos.json
+{
+  "type": "object",
+  "properties": {
+    "summary": { "type": "string" },
+    "issues": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "severity": { "type": "string", "enum": ["low", "medium", "high"] }
+  },
+  "required": ["summary", "issues", "severity"],
+  "additionalProperties": false
+}
+```
+
+<Note>Set `"additionalProperties": false` to ensure the response contains only the fields you expect.</Note>
+
+## Running with structured output
+
+### Non-interactive mode
+
+Pipe the task via stdin along with `--schema` and `--format jsonl`:
+
+```bash
+echo "Analyze the codebase and list all TODO items" \
+  | octomind run developer \
+  --schema todos.json \
+  --format jsonl
+```
+
+The response is printed as a single JSON object on one line (JSONL format), ready for piping to `jq` or other tools.
+
+### Piping input
+
+You can also pipe the task via stdin:
+
+```bash
+echo "Summarize recent changes" | octomind run developer \
+  --schema analysis.json \
+  --format jsonl
+```
+
+### Interactive session
+
+Structured output also works in interactive sessions. The AI will produce JSON for every response:
+
+```bash
+octomind run assistant --schema schema.json
+```
+
+## Output formats
+
+| Flag | Behavior |
+|------|----------|
+| `--format jsonl` | One JSON object per line. Use for automation and piping. |
+| `--format plain` | Human-readable text. Structured output field is still enforced, but rendered inline. |
+
+Use `--format jsonl` whenever you intend to parse the output programmatically.
+
+## CI/CD and shell script integration
+
+<Steps>
+  <Step title="Define your schema">
+    Create a JSON Schema file that describes the expected response shape.
+
+    ```json analysis.json
+    {
+      "type": "object",
+      "properties": {
+        "summary": { "type": "string" },
+        "severity": { "type": "string", "enum": ["low", "medium", "high"] },
+        "action_required": { "type": "boolean" }
+      },
+      "required": ["summary", "severity", "action_required"],
+      "additionalProperties": false
+    }
+    ```
+  </Step>
+  <Step title="Run Octomind and capture output">
+    ```bash
+    result=$(echo "Summarize recent changes" \
+      | octomind run developer \
+      --schema analysis.json \
+      --model openai:gpt-4o \
+      --format jsonl)
+    ```
+  </Step>
+  <Step title="Parse the JSON and act on it">
+    ```bash
+    severity=$(echo "$result" | jq -r '.severity')
+    if [ "$severity" = "high" ]; then
+      echo "High severity issues found"
+      exit 1
+    fi
+    ```
+  </Step>
+</Steps>
+
+## Provider compatibility
+
+Not all providers support structured output. Octomind fails immediately with a clear error message if the selected provider does not support it:
+
+```
+Provider 'cloudflare' does not support structured output for model 'llama-3.1-8b-instruct'.
+Remove --schema or use a compatible provider.
+```
+
+| Provider | Support | Notes |
+|----------|---------|-------|
+| OpenAI | Yes | `gpt-4o`, `gpt-4o-mini`, and recent models |
+| Anthropic | Yes | Tool-based JSON mode |
+| OpenRouter | Varies | Depends on the underlying model |
+| Google | No | |
+| Amazon | No | |
+| Cloudflare | No | |
+| DeepSeek | No | |
+
+<Warning>Use OpenAI or Anthropic (directly or via OpenRouter) when `--schema` is required. See [Providers and models](/guides/providers-and-models) for setup instructions.</Warning>
+
+## Notes
+
+- The schema applies only to the top-level session response.
+- Layers and compression always use `schema: None` — they are not affected.
+- When structured output is present, the parsed JSON takes precedence over the text `content` field for display.

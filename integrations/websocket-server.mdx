@@ -1,0 +1,305 @@
+---
+title: "WebSocket server"
+description: "Run Octomind as a WebSocket server to enable programmatic AI sessions from web clients, bots, and automation tools."
+---
+
+The WebSocket server mode exposes Octomind over a persistent WebSocket connection. Instead of an interactive terminal session, clients connect over the network and exchange JSON messages to drive the AI agent. This is the right mode when you want to build a web dashboard, an IDE plugin, or any automation tool that needs to talk to Octomind over a socket.
+
+## Starting the server
+
+```bash
+octomind server [TAG] [OPTIONS]
+```
+
+| Argument / flag | Default | Description |
+|-----------------|---------|-------------|
+| `TAG` | config default | Agent tag (e.g. `developer:rust`) or role name |
+| `--host` | `127.0.0.1` | Address to bind to |
+| `--port` / `-p` | `8080` | Port to listen on |
+| `--sandbox` | `false` | Restrict filesystem writes to the current working directory |
+
+<Steps>
+  <Step title="Start the server">
+    ```bash terminal
+    octomind server --host 127.0.0.1 --port 8080
+    ```
+
+    The server prints its bind address and waits for connections. Logs go to `~/.local/share/octomind/logs/websocket-debug.log` when `log_level = "debug"`.
+  </Step>
+  <Step title="Connect a client">
+    Use any WebSocket client. To test from the command line:
+
+    ```bash terminal
+    websocat ws://127.0.0.1:8080
+    ```
+  </Step>
+  <Step title="Create a session and send a message">
+    Send a session creation message, then a user message (both as JSON):
+
+    ```json
+    {"type":"session","session_id":"my-session"}
+    {"type":"message","session_id":"my-session","content":"Explain the auth module"}
+    ```
+  </Step>
+</Steps>
+
+## Message protocol
+
+All communication uses JSON over the WebSocket connection. Each message has a `type` field and a `session_id` field.
+
+### Client → server messages
+
+**Create a session**
+
+```json
+{
+  "type": "session",
+  "session_id": "my-session"
+}
+```
+
+**Send user input**
+
+```json
+{
+  "type": "message",
+  "session_id": "my-session",
+  "content": "Explain the auth module"
+}
+```
+
+**Execute a session command**
+
+```json
+{
+  "type": "command",
+  "session_id": "my-session",
+  "command": "/info"
+}
+```
+
+<Note>
+  `session_id` and `content` must be non-empty strings. Message content is limited to 10 MB. Commands must be non-empty strings.
+</Note>
+
+### Server → client messages
+
+The server streams multiple message types as the agent processes a request.
+
+**Assistant response**
+
+```json
+{
+  "type": "assistant",
+  "content": "The auth module handles...",
+  "session_id": "my-session"
+}
+```
+
+**Thinking content** (extended thinking models only)
+
+```json
+{
+  "type": "thinking",
+  "content": "Let me analyze...",
+  "session_id": "my-session"
+}
+```
+
+**Tool execution**
+
+```json
+{
+  "type": "tool_use",
+  "tool_name": "view",
+  "tool_id": "call_123",
+  "parameters": {"path": "src/auth.rs"},
+  "session_id": "my-session"
+}
+```
+
+**Tool result**
+
+```json
+{
+  "type": "tool_result",
+  "tool_name": "view",
+  "tool_id": "call_123",
+  "result": "file contents...",
+  "session_id": "my-session"
+}
+```
+
+**Cost tracking**
+
+```json
+{
+  "type": "cost",
+  "session_tokens": 15000,
+  "session_cost": 0.045,
+  "input_tokens": 5000,
+  "output_tokens": 1000,
+  "cache_read_tokens": 3000,
+  "cache_write_tokens": 500,
+  "reasoning_tokens": 0,
+  "session_id": "my-session"
+}
+```
+
+**Status update**
+
+```json
+{
+  "type": "status",
+  "content": "Processing...",
+  "session_id": "my-session"
+}
+```
+
+**Error**
+
+```json
+{
+  "type": "error",
+  "content": "Invalid session ID",
+  "session_id": "my-session"
+}
+```
+
+**MCP notification**
+
+```json
+{
+  "type": "mcp_notification",
+  "server": "filesystem",
+  "method": "notifications/tools/list_changed",
+  "params": {},
+  "session_id": "my-session"
+}
+```
+
+## Client examples
+
+<CodeGroup>
+
+```typescript client.ts
+const ws = new WebSocket('ws://127.0.0.1:8080');
+
+ws.onopen = () => {
+  // Create session
+  ws.send(JSON.stringify({
+    type: 'session',
+    session_id: 'my-session'
+  }));
+
+  // Send message
+  ws.send(JSON.stringify({
+    type: 'message',
+    session_id: 'my-session',
+    content: 'Explain the auth module'
+  }));
+};
+
+ws.onmessage = (event) => {
+  const msg = JSON.parse(event.data);
+  switch (msg.type) {
+    case 'assistant':
+      console.log('AI:', msg.content);
+      break;
+    case 'tool_use':
+      console.log('Tool:', msg.tool_name, msg.parameters);
+      break;
+    case 'cost':
+      console.log(`Cost: $${msg.session_cost}`);
+      break;
+    case 'error':
+      console.error('Error:', msg.content);
+      break;
+  }
+};
+```
+
+```python client.py
+import asyncio
+import json
+import websockets
+
+async def main():
+    async with websockets.connect('ws://127.0.0.1:8080') as ws:
+        # Create session
+        await ws.send(json.dumps({
+            'type': 'session',
+            'session_id': 'my-session'
+        }))
+
+        # Send message
+        await ws.send(json.dumps({
+            'type': 'message',
+            'session_id': 'my-session',
+            'content': 'Explain the auth module'
+        }))
+
+        # Process responses
+        async for message in ws:
+            msg = json.loads(message)
+            if msg['type'] == 'assistant':
+                print(f"AI: {msg['content']}")
+            elif msg['type'] == 'error':
+                print(f"Error: {msg['content']}")
+
+asyncio.run(main())
+```
+
+</CodeGroup>
+
+## Session management
+
+Each WebSocket connection can manage multiple independent sessions by using different `session_id` values. Send a `session` message before the first `message` or `command` for any given `session_id`.
+
+Sessions persist for the lifetime of the server process. Reconnecting with the same `session_id` resumes the existing session.
+
+## Security
+
+The server binds to `127.0.0.1` by default — it is only reachable from the local machine. Do not change the bind address to `0.0.0.0` without adding authentication.
+
+For production deployments, place a reverse proxy in front of the server:
+
+- Terminate TLS at the proxy
+- Add authentication (e.g. bearer tokens, basic auth)
+- Rate-limit connections
+
+```nginx nginx.conf
+location /ws {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+}
+```
+
+<Warning>
+  Never expose the WebSocket server directly to the internet without authentication. The server has no built-in auth layer — all access control must be handled at the proxy.
+</Warning>
+
+## Use cases
+
+<CardGroup cols={2}>
+  <Card title="IDE plugins" icon="code">
+    Embed an AI assistant in editors that can open a WebSocket connection, such as VS Code extensions or browser-based IDEs.
+  </Card>
+  <Card title="Web dashboards" icon="browser">
+    Build a chat UI that streams responses in real time by consuming `assistant`, `tool_use`, and `cost` events.
+  </Card>
+  <Card title="External automation" icon="robot">
+    Trigger agent sessions from CI pipelines, scripts, or other services that need structured responses over a network socket.
+  </Card>
+  <Card title="Multi-session management" icon="layer-group">
+    Fan out to multiple agent sessions from a single connection using different `session_id` values.
+  </Card>
+</CardGroup>
+
+## Related
+
+- [ACP protocol](/integrations/acp-protocol) — stdio-based protocol for embedding Octomind as a sub-agent
+- [Daemon mode and hooks](/integrations/daemon-and-hooks) — long-running background sessions with webhook triggers
+- [Session commands](/reference/session-commands) — commands you can send via the `command` message type

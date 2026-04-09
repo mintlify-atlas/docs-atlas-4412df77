@@ -1,0 +1,337 @@
+---
+title: "Common issues"
+description: "Troubleshooting guide for installation problems, API errors, configuration issues, and more."
+---
+
+## Installation
+
+<AccordionGroup>
+  <Accordion title="Binary not found: octomind: command not found">
+    The binary is not on your `PATH`. Verify the install location:
+
+    ```bash
+    which octomind
+    ```
+
+    If not found, move the binary to a directory that is on your `PATH`:
+
+    ```bash
+    sudo mv octomind /usr/local/bin/
+    ```
+
+    Then open a new terminal and try again.
+  </Accordion>
+
+  <Accordion title="Permission denied when running octomind">
+    The binary is not marked as executable. Fix it:
+
+    ```bash
+    chmod +x /usr/local/bin/octomind
+    ```
+  </Accordion>
+
+  <Accordion title="Wrong architecture — binary crashes immediately">
+    You downloaded the wrong binary for your platform. Check your architecture:
+
+    ```bash
+    uname -m
+    ```
+
+    | Output | Architecture |
+    |--------|-------------|
+    | `x86_64` or `amd64` | Intel/AMD 64-bit |
+    | `arm64` or `aarch64` | Apple Silicon or ARM |
+
+    Download the matching binary from the releases page and replace the existing one.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## API keys
+
+<AccordionGroup>
+  <Accordion title="API key not found for provider 'openrouter'">
+    The error message looks like:
+
+    ```
+    API key not found for provider 'openrouter'
+    ```
+
+    Set the environment variable for your provider:
+
+    ```bash
+    export OPENROUTER_API_KEY="your_key"
+    ```
+
+    Add it to your shell profile (`~/.bashrc`, `~/.zshrc`, etc.) for persistence, or create a `.env` file in your project directory:
+
+    ```bash
+    # .env
+    OPENROUTER_API_KEY=sk-or-v1-...
+    ```
+
+    Verify the variable is set:
+
+    ```bash
+    octomind config --show
+    ```
+
+    See [Environment variables](/reference/environment-variables) for all supported API key variables.
+  </Accordion>
+
+  <Accordion title="Invalid model format. Expected 'provider:model'">
+    All models require the `provider:model` format:
+
+    ```
+    openrouter:anthropic/claude-sonnet-4    # correct
+    anthropic/claude-sonnet-4               # wrong — missing provider prefix
+    claude-sonnet-4                         # wrong — missing provider prefix
+    ```
+
+    Update your `config.toml`:
+
+    ```toml
+    model = "openrouter:anthropic/claude-sonnet-4"
+    ```
+
+    Or pass it via CLI:
+
+    ```bash
+    octomind run -m openrouter:anthropic/claude-sonnet-4
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Configuration
+
+<AccordionGroup>
+  <Accordion title="Config validation fails">
+    Run the validator to see specific errors:
+
+    ```bash
+    octomind config --validate
+    ```
+
+    Common causes:
+
+    - **Missing required fields** — compare against `octomind config --show`
+    - **Invalid TOML syntax** — check brackets, quotes, and string delimiters
+    - **Invalid field values** — for example, `temperature` must be between `0.0` and `2.0`; negative thresholds are not allowed
+
+    After fixing the issue, run `--validate` again to confirm.
+  </Accordion>
+
+  <Accordion title="Config file not loading or being ignored">
+    Verify where Octomind is looking for config:
+
+    ```bash
+    octomind config --show
+    ```
+
+    The default location is:
+
+    ```
+    ~/.local/share/octomind/config/config.toml
+    ```
+
+    To use a different location, set the environment variable:
+
+    ```bash
+    export OCTOMIND_CONFIG_PATH="/custom/path/"
+    ```
+
+    Make sure the file exists at that path and is valid TOML.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## MCP tools
+
+<AccordionGroup>
+  <Accordion title="Tool not found or tool is unavailable">
+    Two things must be true for a tool to be accessible:
+
+    1. The MCP server must be defined in `[[mcp.servers]]`
+    2. The active role must reference the server in `[roles.mcp]`
+
+    ```toml
+    # 1. Server definition
+    [[mcp.servers]]
+    name = "filesystem"
+    type = "stdio"
+    command = "octofs"
+    timeout_seconds = 30
+
+    # 2. Role must reference it
+    [[roles]]
+    name = "developer"
+
+    [roles.mcp]
+    server_refs = ["core", "filesystem"]
+    allowed_tools = ["core:*", "filesystem:*"]
+    ```
+
+    Without both, the tool will not be available.
+  </Accordion>
+
+  <Accordion title="MCP server not responding">
+    Check server health from within a session:
+
+    ```
+    /mcp health
+    ```
+
+    Enable debug logging to see connection details:
+
+    ```
+    /loglevel debug
+    ```
+
+    For stdio servers, verify the command is accessible on PATH:
+
+    ```bash
+    which octofs
+    ```
+
+    If the server starts but hangs, check `timeout_seconds` — the default is 30 seconds.
+  </Accordion>
+
+  <Accordion title="Tool permission denied">
+    The `allowed_tools` field in your role config controls which tools are accessible. Check your role configuration:
+
+    ```toml
+    [roles.mcp]
+    server_refs = ["core", "filesystem"]
+    allowed_tools = ["core:*", "filesystem:view"]  # only 'view' from filesystem
+    ```
+
+    Pattern examples:
+
+    | Pattern | Effect |
+    |---------|--------|
+    | `"core:*"` | All tools from the `core` server |
+    | `"filesystem:view"` | Only the `view` tool from `filesystem` |
+    | `[]` (empty) | All tools, no restrictions |
+
+    Change `allowed_tools` to `[]` to allow all tools, or add the specific pattern you need.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Sessions
+
+<AccordionGroup>
+  <Accordion title="Session not resuming">
+    Sessions are stored in `~/.local/share/octomind/sessions/`. List available sessions from within a session:
+
+    ```
+    /list
+    ```
+
+    Or resume by name from the CLI:
+
+    ```bash
+    octomind run --resume my-session
+    octomind run --resume-recent
+    ```
+
+    If a session is missing, it may have been created under a different working directory or role.
+  </Accordion>
+
+  <Accordion title="High token usage or slow responses">
+    Monitor token usage with `/info`. To reduce context size:
+
+    ```
+    /summarize        # AI-powered compression — preserves meaning
+    /truncate         # Remove oldest messages (more aggressive)
+    /run reduce       # Custom reduce command (if configured)
+    ```
+
+    Enable automatic compression in `config.toml`:
+
+    ```toml
+    [compression]
+    hints_enabled = true
+    hints_pressure_threshold = 0.7
+    ```
+
+    See [Sessions and compression](/concepts/sessions-and-compression) for full details.
+  </Accordion>
+
+  <Accordion title="Session spending threshold exceeded">
+    The error message looks like:
+
+    ```
+    Session spending threshold exceeded
+    ```
+
+    You have hit the `max_session_spending_threshold` limit. Adjust or disable it in `config.toml`:
+
+    ```toml
+    max_session_spending_threshold = 10.0   # increase limit to $10
+    max_session_spending_threshold = 0.0    # disable the limit
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Platform-specific
+
+<AccordionGroup>
+  <Accordion title="Linux: sandbox mode not working">
+    Sandbox mode uses Landlock, which requires Linux kernel 5.13 or later. Check your kernel version:
+
+    ```bash
+    uname -r
+    ```
+
+    If your kernel is older than 5.13, sandbox mode is not supported. Remove the `--sandbox` flag or set `sandbox = false` in `config.toml`.
+  </Accordion>
+
+  <Accordion title="macOS: sandbox permissions blocking operations">
+    Octomind uses macOS Seatbelt for sandbox enforcement. Certain operations may be blocked. Check **Console.app** and filter for sandbox violations from the `octomind` process to see what is being denied.
+  </Accordion>
+
+  <Accordion title="Windows: path issues in config">
+    On Windows, the data directory is at `%LOCALAPPDATA%/octomind/`. When specifying paths in `config.toml`, use forward slashes or escape backslashes:
+
+    ```toml
+    # forward slashes work on Windows
+    command = "C:/tools/my-server.exe"
+
+    # or escape backslashes
+    command = "C:\\tools\\my-server.exe"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Debug mode
+
+Enable detailed logging to diagnose problems:
+
+**In-session:**
+```
+/loglevel debug
+```
+
+**In config:**
+```toml
+log_level = "debug"
+```
+
+**Log file locations:**
+
+| Mode | Location |
+|------|----------|
+| CLI | Printed to terminal |
+| WebSocket server | `~/.local/share/octomind/logs/websocket-debug.log` |
+| ACP server | `~/.local/share/octomind/logs/acp-debug.log` |
+| ACP errors | `~/.local/share/octomind/logs/acp-errors.jsonl` |

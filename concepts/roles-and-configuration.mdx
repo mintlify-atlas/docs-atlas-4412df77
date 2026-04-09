@@ -1,0 +1,296 @@
+---
+title: 'Roles and configuration'
+description: 'Roles are named configurations that control every aspect of an agent session: model, system prompt, MCP servers, tool permissions, and spending limits.'
+---
+
+A **role** is a named configuration profile that determines how an agent behaves in a session. Every session runs with exactly one role. The role controls:
+
+- **System prompt** — the instructions given to the AI
+- **Model** — which AI model to use (and its sampling parameters)
+- **MCP server access** — which tool servers are available
+- **Tool permissions** — which specific tools within those servers can be used
+- **Workflow / pipeline** — optional pre-processing before the main model
+
+Roles are defined in `[[roles]]` sections of `config.toml`. Roles you define locally override tap-provided roles with the same name.
+
+## The `[[roles]]` TOML format
+
+```toml config.toml
+[[roles]]
+name = "developer"
+model = "openrouter:anthropic/claude-opus-4"
+temperature = 0.3
+top_p = 0.7
+top_k = 20
+system = """
+You are an expert software developer.
+Working directory: {{CWD}}
+Git status: {{GIT_STATUS}}
+"""
+welcome = "Ready to code. Working in {{CWD}} (Role: {{ROLE}})"
+
+[roles.mcp]
+server_refs = ["core", "filesystem", "agent"]
+allowed_tools = ["core:*", "filesystem:*", "agent:*"]
+```
+
+### Role fields
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | yes | Role identifier used in commands and config |
+| `model` | string | no | Model override in `provider:model` format |
+| `system` | string | no | System prompt — supports template variables |
+| `welcome` | string | no | Message shown when the session starts |
+| `temperature` | float | no | Sampling temperature (0.0–2.0) |
+| `top_p` | float | no | Nucleus sampling (0.0–1.0) |
+| `top_k` | integer | no | Top-k token limit (1–1000) |
+| `workflow` | string | no | Workflow to run before the main model |
+| `pipeline` | string | no | Pipeline (scripts) to run before the workflow |
+
+### Template variables in system prompts
+
+System prompts and welcome messages support dynamic variables:
+
+| Variable | Value |
+|----------|-------|
+| `{{CWD}}` | Current working directory |
+| `{{ROLE}}` | Current role name |
+| `{{GIT_STATUS}}` | Git status of the working directory |
+
+## Tool permissions
+
+### Server references
+
+`server_refs` lists which MCP servers this role can access. Only listed servers are available — all others are ignored.
+
+```toml
+[roles.mcp]
+server_refs = ["core", "filesystem"]   # Only core and filesystem
+```
+
+### Allowed tools
+
+`allowed_tools` controls which specific tools within those servers can be called. Supports exact names and wildcard patterns:
+
+```toml
+[roles.mcp]
+server_refs = ["core", "filesystem", "agent"]
+allowed_tools = [
+  "core:*",               # All tools from the core server
+  "filesystem:view",      # Only the view tool from filesystem
+  "filesystem:shell",     # Only the shell tool from filesystem
+  "agent:*",              # All agent tools
+]
+```
+
+**Pattern syntax:**
+- `"server:*"` — all tools from a server
+- `"server:tool_name"` — one specific tool
+- `[]` (empty array) — all tools from all referenced servers (no restrictions)
+
+### Global fallback
+
+If a role does not specify `allowed_tools`, the global `[mcp].allowed_tools` applies:
+
+```toml config.toml
+[mcp]
+allowed_tools = []   # No global restrictions (default)
+```
+
+## Example roles
+
+<AccordionGroup>
+  <Accordion title="Full developer access">
+    ```toml config.toml
+    [[roles]]
+    name = "developer"
+    temperature = 0.3
+    system = """
+    You are an expert software developer.
+    Working directory: {{CWD}}
+    Git status: {{GIT_STATUS}}
+    """
+
+    [roles.mcp]
+    server_refs = ["core", "filesystem", "agent"]
+    allowed_tools = ["core:*", "filesystem:*", "agent:*"]
+    ```
+  </Accordion>
+
+  <Accordion title="Read-only analyst">
+    ```toml config.toml
+    [[roles]]
+    name = "analyst"
+    temperature = 0.2
+    system = "You analyze code and provide insights. Do not modify files."
+
+    [roles.mcp]
+    server_refs = ["filesystem"]
+    allowed_tools = ["filesystem:view"]
+    ```
+  </Accordion>
+
+  <Accordion title="Documentation writer">
+    ```toml config.toml
+    [[roles]]
+    name = "docs"
+    model = "openrouter:openai/gpt-4o"
+    temperature = 0.4
+    system = "You write clear, accurate documentation."
+
+    [roles.mcp]
+    server_refs = ["filesystem"]
+    allowed_tools = ["filesystem:view", "filesystem:text_editor"]
+    ```
+  </Accordion>
+
+  <Accordion title="Role with workflow">
+    ```toml config.toml
+    [[roles]]
+    name = "planner"
+    workflow = "developer_workflow"
+    system = "You are a planning assistant."
+
+    [roles.mcp]
+    server_refs = ["core", "filesystem"]
+    allowed_tools = ["core:*", "filesystem:view"]
+    ```
+
+    When `workflow` is set, execution order is: **user message → workflow (AI pre-processing) → main model**.
+  </Accordion>
+
+  <Accordion title="Role with pipeline and workflow">
+    When both `pipeline` and `workflow` are set, scripts run first:
+
+    ```toml config.toml
+    [[roles]]
+    name = "developer"
+    pipeline = "lint_pipeline"
+    workflow = "developer_workflow"
+    system = "You are an expert developer."
+
+    [roles.mcp]
+    server_refs = ["core", "filesystem"]
+    allowed_tools = ["core:*", "filesystem:*"]
+    ```
+
+    Execution order: **user message → pipeline (scripts) → workflow (AI) → main model**. The pipeline's output replaces the user message as input to the workflow.
+  </Accordion>
+</AccordionGroup>
+
+## Using roles
+
+### Starting a session with a role
+
+```bash
+# Use the default role (set by `default` in config.toml)
+octomind run
+
+# Specify a role by name
+octomind run developer
+octomind run assistant
+
+# Use a tap agent (resolves to a role defined in the manifest)
+octomind run octomind:developer
+octomind run developer:rust
+```
+
+### Switching roles mid-session
+
+You can change roles without leaving a session. The new role's system prompt, model, and tools take effect immediately:
+
+```
+/role analyst
+/role developer
+```
+
+### Role priority
+
+When a role name matches both a locally-defined `[[roles]]` entry and a tap agent:
+
+1. Config-defined `[[roles]]` take priority
+2. Tap agents are used as fallback
+
+This lets you override any tap agent's defaults with project-specific configuration.
+
+## Per-role model configuration
+
+Every role can specify its own model, independent of the global default:
+
+```toml config.toml
+[[roles]]
+name = "senior-reviewer"
+model = "anthropic:claude-opus-4"
+temperature = 0.2
+
+[roles.mcp]
+server_refs = ["filesystem", "github"]
+allowed_tools = ["view", "ast_grep", "create_pr"]
+```
+
+The global model serves as the fallback when a role does not specify one:
+
+```toml config.toml
+model = "openrouter:anthropic/claude-sonnet-4"   # Global default
+```
+
+Model resolution order: CLI `--model` flag → `[taps]` override → `role.model` → global `model`.
+
+## Spending limits
+
+Set financial limits globally or rely on the global threshold for all sessions:
+
+```toml config.toml
+# Stop and prompt if a session exceeds this amount
+max_session_spending_threshold = 5.0
+
+# Stop mid-request if a single request exceeds this amount
+max_request_spending_threshold = 0.50
+```
+
+<Warning>
+Spending limits apply at the session level. If `max_request_spending_threshold` is hit during a tool-heavy operation, Octomind stops execution to prevent runaway costs.
+</Warning>
+
+## Auto-bind servers to roles
+
+MCP servers can be automatically attached to specific roles without listing them in `server_refs` on each role. This is useful for servers that should always be available for a particular role:
+
+```toml config.toml
+[[mcp.servers]]
+name = "octocode"
+type = "stdio"
+command = "octocode"
+args = ["mcp", "--path=."]
+auto_bind = ["developer"]   # Always attached to the developer role
+```
+
+The server is added to the role's effective `server_refs` even if not explicitly listed in `[roles.mcp]`.
+
+## Default role
+
+Set the role that starts when no tag is passed to `octomind run`:
+
+```toml config.toml
+default = "assistant:general"
+```
+
+This can be a role name or a tap agent tag.
+
+## Configuration file
+
+Configuration lives at `~/.local/share/octomind/config/config.toml`.
+
+```bash
+# View current config
+octomind config --show
+
+# Validate config
+octomind config --validate
+
+# Generate a fresh default config
+octomind config
+```
+
+See [Config reference](/reference/config-reference) for all available fields.

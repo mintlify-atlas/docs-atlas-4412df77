@@ -1,0 +1,168 @@
+---
+title: "Daemon mode and hooks"
+description: "Run Octomind as a persistent background session that reacts to external events from CI systems, webhooks, and message queues."
+---
+
+Daemon mode keeps an Octomind session alive after it finishes processing, waiting for the next message. Combined with webhook hooks, you can build event-driven agents that react to GitHub pushes, Slack messages, or any HTTP event — without any custom server code.
+
+## Daemon mode
+
+Start a named session that stays alive indefinitely:
+
+```bash terminal
+octomind run --name ci-watcher --daemon --format jsonl
+```
+
+| Flag | Purpose |
+|------|---------|
+| `--name` | Required for daemon. Names the session for later targeting. |
+| `--daemon` | Keep the session alive after processing each message. |
+| `--format jsonl` | Emit structured JSONL output for programmatic consumption. |
+
+The session stays running in the background and waits for injected messages.
+
+### Sending messages to a daemon
+
+Use `octomind send` to inject a message into a running daemon:
+
+```bash terminal
+echo "Check the build status" | octomind send --name ci-watcher
+```
+
+The daemon receives the message, processes it, and waits for the next one.
+
+## Webhook hooks
+
+Hooks are HTTP listeners that receive external events, run a script to transform the payload, and inject the result into the session as a user message. This lets any HTTP-capable service drive an Octomind daemon without any custom integration code.
+
+### Configuring a hook
+
+Add a `[[hooks]]` section to your `config.toml`:
+
+```toml config.toml
+[[hooks]]
+name = "github-push"
+bind = "0.0.0.0:9876"
+script = "/path/to/process-github-push.sh"
+timeout = 30
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `name` | string | required | Unique hook identifier |
+| `bind` | string | required | Address and port the HTTP listener binds to |
+| `script` | string | required | Path to the executable that transforms the payload |
+| `timeout` | integer | `30` | Script timeout in seconds (1–3600) |
+
+### Activating hooks
+
+Pass `--hook <name>` when starting the daemon. You can activate multiple hooks at once:
+
+```bash terminal
+# Single hook
+octomind run --name ci-bot --daemon --format jsonl --hook github-push
+
+# Multiple hooks
+octomind run --daemon --hook github-push --hook slack-notify
+```
+
+### How a hook processes a request
+
+When an HTTP request arrives at the hook's bind address:
+
+| Channel | Content |
+|---------|---------|
+| **stdin** | Raw HTTP request body |
+| **stdout** | Message to inject into the session (on exit 0) |
+| **stderr** | Error information (logged on non-zero exit) |
+
+**Exit codes:**
+- `0` — success. The script's stdout is injected as a user message into the session.
+- Non-zero — failure. The script's stderr is logged and nothing is injected.
+
+### Environment variables available to scripts
+
+| Variable | Description |
+|----------|-------------|
+| `HOOK_NAME` | Hook identifier |
+| `HOOK_METHOD` | HTTP method (GET, POST, etc.) |
+| `HOOK_PATH` | Request path |
+| `HOOK_QUERY` | Query string |
+| `HOOK_CONTENT_TYPE` | Content-Type header value |
+| `HOOK_SESSION` | Session name |
+| `HOOK_HEADER_*` | Each HTTP header, uppercased with hyphens replaced by underscores |
+
+### Example: GitHub push hook
+
+```bash process-github-push.sh
+#!/bin/bash
+# Read JSON payload from stdin
+payload=$(cat)
+
+# Extract key fields
+repo=$(echo "$payload" | jq -r '.repository.full_name')
+branch=$(echo "$payload" | jq -r '.ref' | sed 's|refs/heads/||')
+pusher=$(echo "$payload" | jq -r '.pusher.name')
+commits=$(echo "$payload" | jq -r '.commits | length')
+
+# Output the message to inject into the session
+echo "New push to $repo ($branch) by $pusher: $commits commit(s). Please review the changes."
+```
+
+Save the script, make it executable (`chmod +x`), and point the hook's `script` field at it.
+
+## Unified inbox
+
+All messages injected into a daemon session flow through a unified inbox queue. Sources are drained in this order:
+
+1. **Schedule** — scheduled messages from the `schedule` tool
+2. **BackgroundAgent** — completed async agent jobs
+3. **Skill** — skill activations requiring content injection
+4. **Inject** — external injection via `octomind send`
+5. **Webhook** — HTTP webhook requests
+
+Each session has an isolated queue with async notification support, so high-frequency webhooks do not drop messages.
+
+## Common patterns
+
+### CI/CD monitoring
+
+```bash terminal
+# Start the daemon with a GitHub push hook
+octomind run --name ci-bot --daemon --format jsonl --hook github-push
+
+# GitHub sends a push event to http://server:9876/
+# The script extracts the diff summary
+# The agent analyzes the changes and flags issues
+```
+
+### Slack integration
+
+```bash terminal
+octomind run --name slack-bot --daemon --hook slack-event
+```
+
+The hook script parses incoming Slack events and formats them as natural language messages for the agent to process.
+
+### Automated code review
+
+```bash terminal
+octomind run --name reviewer --daemon --hook github-pr
+```
+
+When a pull request is opened, the hook script extracts the PR diff and description. The agent reviews the code and can post comments back via MCP tools.
+
+<Tip>
+  Use `--format jsonl` in production daemon deployments. JSONL output makes it easy to pipe responses to log aggregators or downstream services.
+</Tip>
+
+<Warning>
+  Hooks bind to the address you specify in `bind`. If you use `0.0.0.0`, the HTTP listener is reachable from the network. Add firewall rules or a reverse proxy with authentication for public-facing hooks.
+</Warning>
+
+## Related
+
+- [WebSocket server](/integrations/websocket-server) — real-time network access for interactive clients
+- [Workflows and pipelines](/guides/workflows-and-pipelines) — orchestrating multi-step agent tasks
+- [CLI reference](/reference/cli-reference) — full `run` and `send` command documentation
+- [Config reference](/reference/config-reference) — complete `[[hooks]]` configuration options

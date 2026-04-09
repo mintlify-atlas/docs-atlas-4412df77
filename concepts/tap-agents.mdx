@@ -1,0 +1,245 @@
+---
+title: 'Tap agents'
+description: 'Community-built specialist agents distributed through Git registries. Run any domain expert with a single command — zero configuration required.'
+---
+
+A **tap** is a Git repository (or local directory) that acts as a registry for distributing Octomind agents, skills, and capabilities. Each agent in a tap is a single TOML file containing a complete, production-ready configuration: the right model, MCP servers, system prompt, tool permissions, and auto-installing dependencies. You run it — someone else already did the hard work.
+
+## Tap registry structure
+
+Every tap follows a standard directory layout:
+
+```
+agents/
+  category/
+    variant.toml    # Agent manifest (one per specialist)
+deps/
+  [dependency definitions]
+skills/
+  skill-name/
+    SKILL.md        # Skill instructions
+    scripts/        # Executable scripts
+    references/     # Documentation files
+    assets/         # Static files
+capabilities/
+  capability-name/
+    provider.toml   # Provider-specific capability config
+```
+
+Each agent lives at `agents/<category>/<variant>.toml`. The filename determines the `category:variant` tag used to run it:
+
+```bash
+# agents/developer/rust.toml → octomind run developer:rust
+# agents/doctor/blood.toml   → octomind run doctor:blood
+```
+
+## The built-in tap
+
+The default tap `muvon/octomind-tap` is always active and ships production-ready agents for common domains. No setup needed — just run:
+
+```bash
+octomind run developer:rust       # Senior Rust dev, full toolchain pre-wired
+octomind run doctor:blood         # Medical lab analyst, reads your actual results
+octomind run devops:kubernetes    # K8s operator with kubectl + helm ready
+octomind run security:pentest     # Security specialist, offensive tooling attached
+octomind run legal:contracts      # Contract reviewer, jurisdiction-aware
+octomind run finance:analyst      # Financial analyst, wired to your data sources
+```
+
+## Managing taps
+
+<Steps>
+  <Step title="List active taps">
+    ```bash
+    octomind tap
+    ```
+  </Step>
+  <Step title="Add a tap from GitHub">
+    ```bash
+    # Clones github.com/myorg/octomind-tap
+    octomind tap myorg/my-agents
+    ```
+  </Step>
+  <Step title="Add a local tap">
+    ```bash
+    # Symlinks a local directory as a tap
+    octomind tap myorg/internal ~/path/to/local/tap
+    ```
+  </Step>
+  <Step title="Remove a tap">
+    ```bash
+    octomind untap myorg/my-agents
+    ```
+  </Step>
+</Steps>
+
+Taps are stored at `~/.local/share/octomind/taps/`. Agents from newly added taps are immediately available to run.
+
+<Note>
+When multiple taps define an agent with the same tag, user-added taps take priority over the built-in default tap, in the order they were added.
+</Note>
+
+## Boot sequence
+
+When you run a tap agent, Octomind resolves and starts it automatically:
+
+<Steps>
+  <Step title="Fetch the agent manifest">
+    Octomind searches active taps for a matching `category/variant.toml` file.
+  </Step>
+  <Step title="Install dependencies">
+    Any binaries or tools declared in `dependencies` are resolved and installed automatically. Already-installed dependencies are skipped.
+    ```toml
+    dependencies = ["octocode", "octofs"]
+    ```
+  </Step>
+  <Step title="Prompt for credentials (once)">
+    If the agent requires API keys or credentials, Octomind prompts for them once and stores them permanently. It will never ask again.
+  </Step>
+  <Step title="Merge manifest into config">
+    The agent manifest is merged with your local config. Any `[[roles]]`, MCP servers, or other sections defined in the manifest are activated for this session.
+  </Step>
+  <Step title="Start the session">
+    The session launches with the agent's role, model, system prompt, and tools — typically ready in ~5 seconds.
+  </Step>
+</Steps>
+
+## Agent manifest structure
+
+Agent manifests are standard TOML files. They can include any configuration section that a regular `config.toml` supports: roles, MCP servers, layers, workflows, and more.
+
+```toml agents/developer/rust.toml
+[[roles]]
+name = "developer"
+system = "You are a Rust development expert with deep knowledge of the ecosystem..."
+temperature = 0.3
+
+[roles.mcp]
+server_refs = ["core", "filesystem"]
+allowed_tools = ["core:*", "filesystem:*"]
+```
+
+A more complete manifest might wire in custom MCP servers:
+
+```toml agents/devops/kubernetes.toml
+[[roles]]
+name = "developer"
+system = "You are a Kubernetes operations expert..."
+temperature = 0.2
+
+[roles.mcp]
+server_refs = ["core", "filesystem", "kubectl"]
+allowed_tools = ["core:*", "filesystem:*", "kubectl:*"]
+
+[[mcp.servers]]
+name = "kubectl"
+type = "stdio"
+command = "kubectl-mcp"
+args = ["--context=current"]
+
+dependencies = ["kubectl-mcp"]
+```
+
+## How to write a tap agent
+
+Creating a new tap agent is one TOML file in a Git repository.
+
+<Steps>
+  <Step title="Create a Git repo">
+    Create a new GitHub repository. The convention is `<yourorg>/octomind-tap`, but any name works.
+  </Step>
+  <Step title="Add the agent manifest">
+    Create `agents/<category>/<variant>.toml`. Define the role, system prompt, and any MCP servers the agent needs:
+
+    ```toml agents/analyst/finance.toml
+    [[roles]]
+    name = "analyst"
+    model = "openrouter:anthropic/claude-opus-4"
+    temperature = 0.2
+    system = """
+    You are a senior financial analyst with expertise in equity research,
+    financial modeling, and investment analysis.
+    Working directory: {{CWD}}
+    """
+
+    [roles.mcp]
+    server_refs = ["core", "filesystem"]
+    allowed_tools = ["core:*", "filesystem:view", "filesystem:shell"]
+    ```
+  </Step>
+  <Step title="Declare dependencies (optional)">
+    If the agent needs external binaries or MCP servers, list them:
+
+    ```toml
+    dependencies = ["octofs"]
+    ```
+  </Step>
+  <Step title="Add your tap and run it">
+    ```bash
+    octomind tap youorg/octomind-tap
+    octomind run analyst:finance
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+Contributing your tap agent to `muvon/octomind-tap` via pull request makes it available to every Octomind user instantly. One TOML file — and everyone with that problem gets a specialist-grade AI.
+</Tip>
+
+## Per-tap model overrides
+
+You can override the model for specific tap agents in your local `config.toml` without modifying the manifest:
+
+```toml config.toml
+[taps]
+"developer:rust" = "ollama:glm-5"
+"octomind:assistant" = "openai:gpt-4o"
+```
+
+Model resolution order: CLI `--model` flag → `[taps]` override → `role.model` in manifest → global `config.model`.
+
+## Runtime self-extension
+
+Every agent has access to two built-in power tools that allow it to acquire new capabilities mid-session without any restart:
+
+<CardGroup cols={2}>
+  <Card title="mcp tool" icon="plug">
+    Register, enable, and disable MCP servers at runtime. An agent can spin up a Postgres MCP server for one task and disable it when done — no config changes required.
+  </Card>
+  <Card title="agent tool" icon="users">
+    Spawn specialist sub-agents mid-session and delegate tasks to them. Sub-agents run with their own role, model, and tool permissions.
+  </Card>
+</CardGroup>
+
+Example of an agent extending itself at runtime:
+
+```
+User: "Cross-reference our Postgres metrics with the deployment log and find the anomaly"
+
+Agent:
+  → Uses `mcp` tool: registers + enables a Postgres MCP server on the fly
+  → Uses `agent` tool: spawns a log_reader sub-agent for the deployment log
+  → Both run in parallel, results merged
+  → Agent disables the Postgres MCP when done
+  → Presents the analysis
+```
+
+The tap gives an agent its starting configuration. The `mcp` and `agent` tools give it room to go beyond — acquiring exactly what it needs, when it needs it.
+
+## Skills
+
+Skills are reusable instruction packs stored inside taps under the `skills/` directory. They are activated at runtime via the `skill` MCP tool and inject their `SKILL.md` instructions into the session context.
+
+```
+skills/code-review/
+  SKILL.md              # Instructions injected into context
+  scripts/
+    lint.sh             # Executable scripts
+    test.sh
+  references/
+    style-guide.md      # Documentation for the AI to read
+  assets/
+    config.json         # Static files
+```
+
+See [MCP tools](/concepts/mcp-tools) for the full `skill` tool reference.

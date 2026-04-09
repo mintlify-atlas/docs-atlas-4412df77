@@ -1,80 +1,184 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get from zero to a productive AI session in under 5 minutes."
+keywords: ["quickstart", "getting started", "install", "api key", "first session"]
 ---
 
-## Get started in three steps
+This guide gets you running a specialist AI session as quickly as possible.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Install Octomind">
+    Run the one-line install script. It detects your OS and architecture, downloads the latest release, and installs to `~/.local/bin/`.
 
-### Step 1: Set up your local environment
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
+    ```
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    Verify the installation:
 
-### Step 2: Deploy your changes
+    ```bash
+    octomind --version
+    ```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    <Note>
+      macOS and Linux are supported. The binary has no runtime dependencies — it's a single Rust binary with fast startup.
+    </Note>
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Set an API key">
+    Set at least one provider API key. OpenRouter is recommended — it gives you access to all frontier models through a single key.
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash
+    export OPENROUTER_API_KEY="your_key"
+    ```
 
-### Step 3: Go live
+    Get a key at [openrouter.ai](https://openrouter.ai/). To use a specific provider instead:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```bash
+    export OPENAI_API_KEY="your_key"
+    export ANTHROPIC_API_KEY="your_key"
+    export DEEPSEEK_API_KEY="your_key"
+    ```
+
+    Add the export to your shell profile (`~/.bashrc` or `~/.zshrc`) so it persists across sessions.
+
+    <Tip>
+      Using OpenRouter means you can switch between models from OpenAI, Anthropic, Google, and others with a single key — no separate accounts needed.
+    </Tip>
+  </Step>
+
+  <Step title="Generate your config">
+    Generate a default configuration file:
+
+    ```bash
+    octomind config
+    ```
+
+    This creates `~/.local/share/octomind/config/config.toml` with sensible defaults. You don't need to edit it to get started.
+  </Step>
+
+  <Step title="Run an agent">
+    Start a session with a specialist tap agent:
+
+    ```bash
+    octomind run developer:rust
+    ```
+
+    Or start a general session without a specialist:
+
+    ```bash
+    octomind run
+    ```
+
+    When you run a tap agent, Octomind boots it automatically:
+
+    ```
+    → Fetches the agent manifest from the tap registry
+    → Installs required binaries automatically (skips if already present)
+    → Prompts once for any credentials → saves permanently, never asks again
+    → Spins up the right MCP servers for this domain
+    → Loads specialist model config, system prompt, tool permissions
+    → Ready in ~5 seconds
+    ```
+
+    You're now in an interactive session. The agent can read files, run commands, edit code, and manage your project.
+  </Step>
+</Steps>
+
+## What to try first
+
+Once you're in a session, try some of these:
+
+**Ask about your code:**
+```
+How does the authentication system work?
+```
+
+**Make changes:**
+```
+Add error handling to the login function
+```
+
+**Run the test suite:**
+```
+Run the tests and fix any failures
+```
+
+**Attach an image for analysis:**
+```
+/image screenshot.png
+```
+
+## Session commands
+
+These commands are available inside any session:
+
+| Command | Description |
+|---------|-------------|
+| `/help` | Show all available commands |
+| `/info` | Token usage and cost for the current session |
+| `/model <provider:model>` | Switch AI model mid-session without losing context |
+| `/role <name>` | Switch to a different role mid-session |
+| `/image <path>` | Attach an image for the AI to analyze |
+| `/save` | Save the current session |
+| `/exit` | Exit the session |
+
+Switch models at any time if you hit a rate limit or want to try a different provider:
+
+```
+/model deepseek:v3
+/model openai:gpt-4o
+/model anthropic:claude-sonnet-4-5
+```
+
+## Session modes
+
+<CodeGroup>
+
+```bash Interactive (default)
+octomind run
+```
+
+```bash Named session
+# Start a named session to resume later
+octomind run --name my-feature
+```
+
+```bash Resume a session
+octomind run --resume my-feature
+```
+
+```bash Non-interactive (pipe)
+# Single message via stdin, plain text output
+echo "Explain the auth module" | octomind run developer --format plain
+
+# Structured JSON output for pipelines
+echo "List TODO items" | octomind run developer --schema todos.json --format jsonl
+```
+
+```bash Daemon mode
+# Run as a background agent
+octomind run --name myagent --daemon --format jsonl
+
+# Send messages to a running daemon
+echo "check the build status" | octomind send --name myagent
+```
+
+</CodeGroup>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Installation" icon="download" href="/installation">
+    Full install options, shell completions, and PATH setup.
+  </Card>
+  <Card title="Tap agents" icon="plug" href="/concepts/tap-agents">
+    Browse available specialist agents and add community taps.
+  </Card>
+  <Card title="Sessions & compression" icon="brain" href="/concepts/sessions-and-compression">
+    How long sessions stay productive with adaptive compression.
+  </Card>
+  <Card title="Providers & models" icon="microchip" href="/guides/providers-and-models">
+    Set up all supported providers and switch models.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

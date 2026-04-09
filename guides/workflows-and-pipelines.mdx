@@ -1,0 +1,387 @@
+---
+title: "Workflows and pipelines"
+description: "Automate pre-processing with deterministic pipelines and AI-driven workflows before your main session."
+---
+
+Octomind provides two complementary systems for pre-processing user input before the main AI session handles it: **pipelines** and **workflows**. They run in sequence and serve different purposes.
+
+## Processing order
+
+```
+User Input → [Pipeline (scripts)] → [Workflow (AI)] → Enhanced Input → AI Session
+```
+
+- **Pipelines** run first. They are deterministic, script-driven steps written in any language.
+- **Workflows** run second. They are AI-driven steps that reason, refine, and plan.
+
+Both systems are bound to a role and run automatically on the first message of each session.
+
+## Pipelines
+
+Pipelines execute external scripts in sequence, passing output from one step to the next via stdin/stdout — similar to Unix pipes. They handle work that does not require AI: gathering context, detecting relevant files, parsing git history, validating input format, or running linters.
+
+### When to use pipelines vs workflows
+
+| Use case | Pipeline | Workflow |
+|----------|----------|----------|
+| Run `rg` to find relevant files | Yes | |
+| Parse git history for context | Yes | |
+| Validate input format | Yes | |
+| Run linters or formatters | Yes | |
+| Classify task complexity | Yes | |
+| Refine a vague user query | | Yes |
+| Reason about code architecture | | Yes |
+
+### How pipelines work
+
+1. The user message is passed as **stdin** to the first step.
+2. Each step's **stdout** becomes the next step's **stdin**.
+3. The final step's stdout replaces the user message — either as workflow input (if a workflow is bound) or directly as the model's input.
+4. Pipelines run on the **first message only**.
+5. A **non-zero exit code** is a fatal error: the pipeline stops and the message is not processed further.
+
+```
+User: "fix the login bug"
+    │ stdin
+    ▼
+[detect-files.sh] → stdout: "fix the login bug\n\nRelevant: src/auth/login.rs"
+    │ stdin
+    ▼
+[git-context.sh]  → stdout: "fix the login bug\n\nRelevant: src/auth/login.rs\n\nRecent: abc123 fix auth timeout"
+    │
+    ▼
+[Workflow or model receives this enriched text]
+```
+
+### Pipeline configuration
+
+Define pipelines in `[[pipelines]]` and bind them to a role:
+
+```toml
+[[pipelines]]
+name = "dev_pipeline"
+description = "Gather context before AI processing"
+
+[[pipelines.steps]]
+name = "detect_files"
+type = "once"
+command = "./scripts/detect-files.sh"
+timeout = 30
+
+[[pipelines.steps]]
+name = "enrich_context"
+type = "once"
+command = "./scripts/enrich-context.py"
+timeout = 60
+
+[[roles]]
+name = "developer"
+pipeline = "dev_pipeline"
+workflow = "developer_workflow"
+```
+
+### Pipeline step types
+
+<AccordionGroup>
+  <Accordion title="once — execute a script one time">
+    The simplest step type. Runs the command and passes its stdout to the next step.
+
+    ```toml
+    [[pipelines.steps]]
+    name = "gather"
+    type = "once"
+    command = "./scripts/gather-context.sh"
+    timeout = 30
+    ```
+  </Accordion>
+  <Accordion title="loop — repeat until a pattern matches">
+    Runs substeps repeatedly until stdout matches `exit_pattern`. Always set `max_iterations` to avoid infinite loops.
+
+    ```toml
+    [[pipelines.steps]]
+    name = "resolve"
+    type = "loop"
+    max_iterations = 5
+    exit_pattern = "RESOLVED"
+
+      [[pipelines.steps.substeps]]
+      name = "resolve_one"
+      type = "once"
+      command = "./scripts/resolve-dep.sh"
+    ```
+  </Accordion>
+  <Accordion title="foreach — process each parsed item">
+    Parses items from input using a regex capture group, then runs substeps for each item.
+
+    ```toml
+    [[pipelines.steps]]
+    name = "lint_all"
+    type = "foreach"
+    parse_pattern = "FILE: (.*)"
+
+      [[pipelines.steps.substeps]]
+      name = "lint_one"
+      type = "once"
+      command = "./scripts/lint-file.sh"
+    ```
+  </Accordion>
+  <Accordion title="conditional — branch based on pattern matching">
+    Runs a classification script and branches to different follow-up scripts based on stdout.
+
+    ```toml
+    [[pipelines.steps]]
+    name = "classify"
+    type = "conditional"
+    command = "./scripts/classify-task.sh"
+    condition_pattern = "COMPLEX"
+    on_match = ["./scripts/deep-analysis.sh"]
+    on_no_match = ["./scripts/quick-scan.sh"]
+    ```
+
+    <Note>Branching is based on stdout pattern matching, not exit codes. The condition script must still exit 0.</Note>
+  </Accordion>
+</AccordionGroup>
+
+### Environment variables available to scripts
+
+| Variable | Description |
+|----------|-------------|
+| `PIPELINE_NAME` | Name of the current pipeline |
+| `PIPELINE_STEP` | Name of the current step |
+| `PIPELINE_STEP_INDEX` | 1-based index of the current step |
+| `PIPELINE_TOTAL_STEPS` | Total number of top-level steps |
+| `OCTOMIND_ROLE` | Current role name |
+| `OCTOMIND_WORKING_DIR` | Working directory |
+
+Scripts are executed with their working directory set to the project's working directory. Command paths are resolved relative to this directory.
+
+### Writing pipeline scripts
+
+Scripts can be written in any language. Add a shebang line and make them executable with `chmod +x`.
+
+<CodeGroup>
+
+```bash scripts/detect-files.sh
+#!/bin/bash
+# Reads user message from stdin, outputs relevant files
+
+INPUT=$(cat)
+echo "$INPUT"
+echo ""
+echo "Relevant files:"
+rg -l "$(echo "$INPUT" | head -1)" --type rust 2>/dev/null | head -20
+```
+
+```python scripts/enrich-context.py
+#!/usr/bin/env python3
+# Reads previous step output from stdin, adds git context
+
+import sys
+import subprocess
+
+input_text = sys.stdin.read()
+print(input_text)
+print("\nRecent commits:")
+result = subprocess.run(["git", "log", "--oneline", "-5"], capture_output=True, text=True)
+print(result.stdout)
+```
+
+</CodeGroup>
+
+---
+
+## Workflows
+
+Workflows are multi-step AI processing pipelines. They act as a **planner**: enriching and clarifying the user's request before handing it to the main session AI, which acts as the **executor**.
+
+```
+[Workflow (AI)]
+    │
+    ├── Step 1: Refine query     (task_refiner layer)
+    ├── Step 2: Research context (task_researcher layer)
+    └── Step 3: Validate plan    (optional)
+```
+
+Each workflow step calls an AI **layer** — a separately configured model with its own system prompt, tools, and output behavior.
+
+### Workflow configuration
+
+Define a workflow in `[[workflows]]` and reference layers from `[[layers]]`:
+
+```toml
+[[workflows]]
+name = "developer_workflow"
+description = "Two-stage workflow: refine task, then research context"
+
+[[workflows.steps]]
+name = "refine"
+type = "once"
+layer = "task_refiner"
+
+[[workflows.steps]]
+name = "research"
+type = "once"
+layer = "task_researcher"
+```
+
+Bind the workflow to a role:
+
+```toml
+[[roles]]
+name = "developer"
+workflow = "developer_workflow"
+```
+
+When a role has `workflow` set, the workflow runs automatically on each first message before the AI processes it.
+
+### Workflow step types
+
+<AccordionGroup>
+  <Accordion title="once — call a layer one time">
+    ```toml
+    [[workflows.steps]]
+    name = "refine"
+    type = "once"
+    layer = "task_refiner"
+    ```
+  </Accordion>
+  <Accordion title="loop — repeat until exit pattern matches">
+    Repeats substeps until the layer output matches `exit_pattern`. Always set `max_iterations`.
+
+    ```toml
+    [[workflows.steps]]
+    name = "validation_loop"
+    type = "loop"
+    max_iterations = 3
+    exit_pattern = "APPROVED"
+
+      [[workflows.steps.substeps]]
+      name = "propose"
+      type = "once"
+      layer = "task_refiner"
+
+      [[workflows.steps.substeps]]
+      name = "validate"
+      type = "once"
+      layer = "task_researcher"
+    ```
+  </Accordion>
+  <Accordion title="foreach — process each parsed item with AI">
+    Parses items from layer output using a regex capture group, then calls a layer for each item.
+
+    ```toml
+    [[workflows.steps]]
+    name = "process_items"
+    type = "foreach"
+    parse_pattern = "\\d+\\. (.+)"
+    layer = "item_processor"
+    ```
+  </Accordion>
+  <Accordion title="conditional — branch based on AI output">
+    Calls a layer, checks output against a pattern, and routes accordingly.
+
+    ```toml
+    [[workflows.steps]]
+    name = "route"
+    type = "conditional"
+    condition_pattern = "COMPLEX"
+    layer = "complex_handler"
+    ```
+  </Accordion>
+  <Accordion title="parallel — call multiple layers concurrently">
+    Executes multiple layers at the same time and collects their outputs.
+
+    ```toml
+    [[workflows.steps]]
+    name = "gather"
+    type = "parallel"
+    parallel_layers = ["researcher_a", "researcher_b"]
+    ```
+  </Accordion>
+</AccordionGroup>
+
+### Pattern-based flow control
+
+Workflow steps use regex patterns to control execution:
+
+| Pattern | Step type | Behavior |
+|---------|-----------|----------|
+| `exit_pattern` | `loop` | Stop iterating when output matches |
+| `parse_pattern` | `foreach` | Extract items from output using capture groups |
+| `condition_pattern` | `conditional` | Branch when output matches |
+
+### Layer configuration
+
+Each workflow step references a named layer. Layers must be defined in `[[layers]]` and must have a `description` field.
+
+```toml
+[[layers]]
+name = "task_refiner"
+description = "Refines and clarifies user requests"
+model = "openrouter:openai/gpt-4.1-mini"
+max_tokens = 2048
+system_prompt = "You are a query processor..."
+temperature = 0.3
+input_mode = "last"
+output_mode = "none"
+output_role = "assistant"
+
+[layers.mcp]
+server_refs = []
+allowed_tools = []
+```
+
+<Tip>Use `output_mode = "none"` for intermediate steps and `output_mode = "append"` for the final step that should contribute to the session context.</Tip>
+
+### MAP architecture
+
+Octomind workflows support the MAP (Modular Agentic Planner) architecture, which models cognitive processes for complex multi-step reasoning:
+
+| Module | Brain region | Role |
+|--------|-------------|------|
+| TaskDecomposer | aPFC | Break tasks into subtasks |
+| Actor | dlPFC | Execute actions |
+| Monitor | ACC | Track progress and errors |
+| Predictor | OFC | Estimate outcomes |
+| Evaluator | OFC | Assess quality |
+| Orchestrator | aPFC | Coordinate modules |
+
+MAP templates are available in `config-templates/map-planner.toml` and `config-templates/map-executor.toml` in the Octomind repository.
+
+### Using workflows in a session
+
+You can also trigger workflows manually during an active session:
+
+```
+/workflow                         # List available workflows
+/workflow developer_workflow      # Run a specific workflow on current input
+```
+
+## Debugging
+
+Enable debug logging to trace pipeline and workflow execution:
+
+```
+/loglevel debug
+```
+
+<AccordionGroup>
+  <Accordion title="Pipeline: command not found">
+    Ensure the script path is correct relative to the working directory and the script is executable (`chmod +x scripts/*.sh`).
+  </Accordion>
+  <Accordion title="Pipeline: script hangs">
+    Set appropriate `timeout` values on each step. The default is 30 seconds.
+  </Accordion>
+  <Accordion title="Pipeline: pipeline stops unexpectedly">
+    Check the script's exit code. Any non-zero exit is treated as a fatal error.
+  </Accordion>
+  <Accordion title="Workflow: layer not found">
+    Ensure the `layer` name in the step config matches a `[[layers]]` entry exactly.
+  </Accordion>
+  <Accordion title="Workflow: pattern never matches">
+    Test your regex patterns against expected layer output before deploying.
+  </Accordion>
+  <Accordion title="Workflow: loop runs forever">
+    Always set `max_iterations` on loop steps.
+  </Accordion>
+</AccordionGroup>

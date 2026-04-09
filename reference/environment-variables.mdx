@@ -1,0 +1,117 @@
+---
+title: "Environment variables"
+description: "All environment variables used by Octomind, including API keys, configuration overrides, and template variables."
+---
+
+## API keys
+
+API keys are read from environment variables. Never put API keys directly in `config.toml`.
+
+Octomind also loads `.env` files from the current working directory automatically. Variables in `.env` override system environment variables.
+
+| Variable | Provider | Description |
+|----------|----------|-------------|
+| `OPENROUTER_API_KEY` | OpenRouter | API key for OpenRouter |
+| `OPENAI_API_KEY` | OpenAI | API key for OpenAI |
+| `ANTHROPIC_API_KEY` | Anthropic | API key for Anthropic |
+| `DEEPSEEK_API_KEY` | DeepSeek | API key for DeepSeek |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Google | Path to a Google Cloud credentials JSON file |
+| `AWS_ACCESS_KEY_ID` | Amazon Bedrock | AWS access key |
+| `AWS_SECRET_ACCESS_KEY` | Amazon Bedrock | AWS secret key |
+| `AWS_REGION` | Amazon Bedrock | AWS region |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare Workers AI | Cloudflare API token |
+
+### `.env` file example
+
+```bash
+# .env in your project root
+OPENROUTER_API_KEY=sk-or-v1-...
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+<Tip>
+Use a `.env` file for project-specific API keys. Octomind loads it automatically when you run from the project directory.
+</Tip>
+
+---
+
+## Octomind configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OCTOMIND_CONFIG_PATH` | `~/.local/share/octomind/config/` | Override the config directory path |
+
+---
+
+## OpenRouter-specific
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OPENROUTER_APP_TITLE` | `"Octomind"` | Application title sent to OpenRouter |
+| `OPENROUTER_HTTP_REFERER` | `"https://octomind.muvon.io"` | HTTP referer header sent to OpenRouter |
+
+---
+
+## Template variables
+
+Template variables are available in `system`, `welcome`, and `system_prompt` config fields. They are resolved at runtime and injected into the prompt text.
+
+Run `octomind vars` to see the current resolved values.
+
+| Variable | Description |
+|----------|-------------|
+| `{{CWD}}` | Current working directory path |
+| `{{ROLE}}` | Active role name |
+| `{{DATE}}` | Current date |
+| `{{SHELL}}` | User's shell (e.g., `bash`, `zsh`) |
+| `{{OS}}` | Operating system name |
+| `{{BINARIES}}` | Available binary tools on PATH |
+| `{{GIT_STATUS}}` | Git repository status — branch name and uncommitted changes |
+| `{{README}}` | Contents of `README.md` in the project root |
+| `{{CONTEXT}}` | Session context (available in layer system prompts only) |
+| `{{SYSTEM}}` | Parent system prompt (available in layer system prompts only) |
+
+### Example usage
+
+```toml
+[[roles]]
+name = "developer"
+system = """
+You are a software developer assistant.
+Working directory: {{CWD}}
+Current date: {{DATE}}
+OS: {{OS}}
+Git status: {{GIT_STATUS}}
+"""
+welcome = "Ready to code. Project: {{CWD}} | Role: {{ROLE}}"
+```
+
+---
+
+## Webhook hook variables
+
+These variables are available to hook scripts when Octomind processes an incoming webhook.
+
+| Variable | Description |
+|----------|-------------|
+| `HOOK_NAME` | Name of the hook that triggered |
+| `HOOK_METHOD` | HTTP method of the incoming request (e.g., `GET`, `POST`) |
+| `HOOK_PATH` | Request path |
+| `HOOK_QUERY` | Query string |
+| `HOOK_CONTENT_TYPE` | Value of the `Content-Type` header |
+| `HOOK_SESSION` | Name of the session the hook is attached to |
+| `HOOK_HEADER_*` | Each HTTP header as `HOOK_HEADER_<NAME>` — header names are uppercased with hyphens replaced by underscores |
+
+### Example hook script
+
+```bash
+#!/bin/bash
+# stdin: raw HTTP body
+# stdout: message to inject into session (on exit code 0)
+# stderr: logged on non-zero exit
+
+BODY=$(cat)
+echo "Webhook received on ${HOOK_PATH} from session ${HOOK_SESSION}: ${BODY}"
+```
+
+See [Daemon and hooks](/integrations/daemon-and-hooks) for the full webhook setup guide.

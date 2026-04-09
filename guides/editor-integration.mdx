@@ -1,0 +1,151 @@
+---
+title: "Editor integration"
+description: "Use Octomind directly inside Neovim, Zed, and JetBrains IDEs via the ACP protocol."
+---
+
+Octomind integrates with code editors through the ACP (Agent Client Protocol), providing full AI session management directly inside your IDE — including tool access, streaming execution, slash commands, and MCP server injection.
+
+## How it works
+
+Octomind runs as an ACP agent over stdio using JSON-RPC:
+
+```bash
+octomind acp [TAG]
+```
+
+The editor launches this as a subprocess and communicates with it via JSON-RPC messages on stdin/stdout. The `TAG` is a role name or tap agent identifier such as `developer` or `octomind:assistant`.
+
+## Features
+
+- Full session management with tool access
+- Streaming tool execution with real-time feedback
+- All 24 slash commands available in the editor
+- MCP server injection from editor config
+- Role-based access control (use `developer` for full tool access, `assistant` for chat-only)
+
+## Neovim
+
+<Tabs>
+  <Tab title="CodeCompanion.nvim (recommended)">
+    Add Octomind as an adapter in your CodeCompanion configuration:
+
+    ```lua
+    require("codecompanion").setup({
+      adapters = {
+        octomind = function()
+          return require("codecompanion.adapters").extend("octomind", {
+            command = "octomind",
+            args = { "acp", "developer" },
+          })
+        end,
+      },
+      strategies = {
+        chat = { adapter = "octomind" },
+        inline = { adapter = "octomind" },
+      },
+    })
+    ```
+  </Tab>
+  <Tab title="avante.nvim">
+    Configure Octomind as a vendor in avante:
+
+    ```lua
+    require("avante").setup({
+      provider = "octomind",
+      vendors = {
+        octomind = {
+          command = "octomind",
+          args = { "acp", "developer" },
+        },
+      },
+    })
+    ```
+  </Tab>
+</Tabs>
+
+## Zed
+
+Zed has native ACP support. Add the following to your Zed settings:
+
+```json
+{
+  "language_models": {
+    "octomind": {
+      "binary": "octomind",
+      "args": ["acp", "developer"]
+    }
+  }
+}
+```
+
+## JetBrains IDEs
+
+JetBrains IDEs are supported via the AI Assistant plugin, which accepts external ACP agents.
+
+<Steps>
+  <Step title="Open AI Assistant settings">
+    Go to **Settings > Tools > AI Assistant**.
+  </Step>
+  <Step title="Add an external agent">
+    Click **Add external agent**.
+  </Step>
+  <Step title="Set the command">
+    Set the command to: `octomind acp developer`
+  </Step>
+</Steps>
+
+<Note>Ensure the AI Assistant plugin is up to date. Older versions may not support external ACP agents.</Note>
+
+## MCP server injection
+
+Editors can inject additional MCP servers into the Octomind session. The servers are passed via the ACP initialization handshake, so they are available as tools in the session from the start.
+
+## Available slash commands
+
+All 24 session commands are available via ACP inside the editor:
+
+`/help`, `/exit`, `/list`, `/session`, `/save`, `/clear`, `/info`, `/report`, `/model`, `/role`, `/loglevel`, `/context`, `/summarize`, `/truncate`, `/done`, `/image`, `/video`, `/copy`, `/mcp`, `/run`, `/workflow`, `/prompt`, `/plan`
+
+See [Session commands](/reference/session-commands) for descriptions of each command.
+
+## Choosing a role
+
+| Role | Access |
+|------|--------|
+| `developer` | Full tool access — file editing, shell, code analysis |
+| `assistant` | Chat-only with limited tools |
+| Custom roles | Same behavior as CLI sessions |
+
+Pass the role as the TAG argument to `octomind acp`:
+
+```bash
+octomind acp developer
+octomind acp assistant
+octomind acp my-custom-role
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Agent not found">
+    Ensure `octomind` is on your PATH. Test by running `octomind acp developer` directly in a terminal first.
+  </Accordion>
+  <Accordion title="No response or session hangs">
+    - Verify that your API key environment variable is set in your shell.
+    - The editor process may not inherit your shell environment. Check the editor's documentation for how to set environment variables.
+    - Check `~/.local/share/octomind/logs/acp-debug.log` for error details.
+  </Accordion>
+  <Accordion title="Tools not available in session">
+    - Verify the role has the correct `server_refs` and `allowed_tools` set in your config.
+    - Check `~/.local/share/octomind/logs/acp-errors.jsonl` for tool initialization errors.
+  </Accordion>
+  <Accordion title="JetBrains: no external agent option">
+    Ensure the AI Assistant plugin is fully up to date. The external ACP agent feature was added in a recent version.
+  </Accordion>
+</AccordionGroup>
+
+## Related
+
+- [ACP protocol](/integrations/acp-protocol) — technical details of the ACP protocol
+- [WebSocket server](/integrations/websocket-server) — build custom editor integrations using the WebSocket interface
+- [Roles and configuration](/concepts/roles-and-configuration) — configure roles and tool access

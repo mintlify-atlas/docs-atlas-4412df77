@@ -1,0 +1,193 @@
+---
+title: "Installation"
+description: "Install Octomind on macOS or Linux, set up your API key, and configure shell completions."
+keywords: ["install", "setup", "api key", "shell completions", "cargo", "build from source"]
+---
+
+## Prerequisites
+
+- macOS or Linux (Windows via WSL or Git Bash is also supported)
+- `curl` for the install script method
+- An API key from at least one supported provider
+
+## Install Octomind
+
+<CodeGroup>
+
+```bash Install script (recommended)
+curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
+```
+
+```bash Cargo (Rust)
+cargo install octomind
+```
+
+```bash Build from source
+git clone https://github.com/muvon/octomind.git
+cd octomind
+cargo build --release
+```
+
+</CodeGroup>
+
+### Install script details
+
+The install script auto-detects your OS and architecture and downloads the correct pre-built binary. It installs to `~/.local/bin/` by default.
+
+Supported targets:
+
+| Platform | Target |
+|----------|--------|
+| Linux x86_64 | `x86_64-unknown-linux-musl` (static) |
+| Linux ARM64 | `aarch64-unknown-linux-musl` (static) |
+| macOS Intel | `x86_64-apple-darwin` |
+| macOS Apple Silicon | `aarch64-apple-darwin` |
+| Windows x86_64 | `x86_64-pc-windows-msvc` |
+| Windows ARM64 | `aarch64-pc-windows-msvc` |
+
+To install to a different directory:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash -s -- --install-dir /usr/local/bin
+```
+
+To install a specific version:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash -s -- --version 0.1.0
+```
+
+### Cargo install
+
+Requires Rust 1.82 or later.
+
+```bash
+cargo install octomind
+```
+
+### Build from source
+
+```bash
+git clone https://github.com/muvon/octomind.git
+cd octomind
+cargo build --release
+# Binary is at target/release/octomind
+```
+
+Requires Rust 1.82+.
+
+## PATH setup
+
+The install script installs to `~/.local/bin/`. If that directory isn't in your `PATH`, add it:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Add this line to your shell profile (`~/.bashrc`, `~/.zshrc`, or `~/.profile`) for persistence.
+
+## API key setup
+
+Set at least one provider API key as an environment variable. OpenRouter is recommended — it gives you access to all frontier models through a single key.
+
+<CodeGroup>
+
+```bash OpenRouter (recommended)
+export OPENROUTER_API_KEY="your_key"
+```
+
+```bash OpenAI
+export OPENAI_API_KEY="your_key"
+```
+
+```bash Anthropic
+export ANTHROPIC_API_KEY="your_key"
+```
+
+```bash Google
+export GOOGLE_APPLICATION_CREDENTIALS="/path/to/credentials.json"
+```
+
+```bash DeepSeek
+export DEEPSEEK_API_KEY="your_key"
+```
+
+</CodeGroup>
+
+Add the export to your shell profile for persistence, or use a `.env` file in your project directory.
+
+<Tip>
+  Get an OpenRouter key at [openrouter.ai](https://openrouter.ai/). With one key you can use models from OpenAI, Anthropic, Google, DeepSeek, and more — and switch between them mid-session.
+</Tip>
+
+For the full list of supported environment variables, see [Environment variables](/reference/environment-variables).
+
+## Shell completions
+
+Generate tab completions for your shell:
+
+<CodeGroup>
+
+```bash Bash
+octomind completion bash > ~/.local/share/bash-completion/completions/octomind
+```
+
+```bash Zsh
+octomind completion zsh > ~/.zfunc/_octomind
+```
+
+```bash Fish
+octomind completion fish > ~/.config/fish/completions/octomind.fish
+```
+
+```bash PowerShell
+octomind completion powershell > octomind.ps1
+```
+
+</CodeGroup>
+
+For Zsh, make sure `~/.zfunc` is in your `fpath`. Add these lines to `~/.zshrc` if they aren't already there:
+
+```bash
+fpath=(~/.zfunc $fpath)
+autoload -Uz compinit && compinit
+```
+
+## Verify the installation
+
+```bash
+# Check the installed version
+octomind --version
+
+# Generate the default config file
+octomind config
+
+# Validate your config
+octomind config --validate
+
+# Start your first session
+octomind run
+```
+
+The default configuration file is created at `~/.local/share/octomind/config/config.toml`.
+
+<Note>
+  You don't need to edit the config to get started. The defaults work for most users. See [Roles & configuration](/concepts/roles-and-configuration) and the [Config reference](/reference/config-reference) when you're ready to customize.
+</Note>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first specialist agent session.
+  </Card>
+  <Card title="Providers & models" icon="microchip" href="/guides/providers-and-models">
+    Configure all supported AI providers.
+  </Card>
+  <Card title="Environment variables" icon="code" href="/reference/environment-variables">
+    Full list of supported environment variables.
+  </Card>
+  <Card title="Common issues" icon="circle-exclamation" href="/reference/common-issues">
+    Troubleshoot installation and startup problems.
+  </Card>
+</CardGroup>

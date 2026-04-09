@@ -1,0 +1,348 @@
+---
+title: 'MCP tools'
+description: 'How Octomind uses the Model Context Protocol to give agents tools — from built-in task management and runtime extension to filesystem, memory, and custom external servers.'
+---
+
+Octomind uses the **Model Context Protocol (MCP)** to expose tools to AI models. Every capability the agent can exercise — reading files, running shell commands, spawning sub-agents, scheduling work — is delivered through an MCP server. This architecture keeps tools modular, composable, and auditable.
+
+## Architecture overview
+
+Octomind ships with built-in MCP servers and integrates seamlessly with external ones:
+
+| Server | Type | Description |
+|--------|------|-------------|
+| `core` | builtin | Task management, server/agent management, scheduling, skills |
+| `agent` | builtin | Delegates tasks to configured sub-agents via ACP |
+| `filesystem` | stdio (octofs) | File operations, shell commands, code analysis |
+| `memory` | stdio (octomem) | Long-term memory, knowledge indexing, graph queries |
+
+Additional servers can be added via `[[mcp.servers]]` in `config.toml` as `http` or `stdio` types.
+
+## Core server tools
+
+Every agent has access to the five built-in tools in the `core` server.
+
+### `plan` — structured task management
+
+Break down large objectives into tracked steps. Keeps the agent and the user aligned on what's happening.
+
+**Parameters:**
+
+| Command | Required params | Description |
+|---------|----------------|-------------|
+| `start` | `title`, `tasks` (array of `{title, description}`) | Begin a new plan |
+| `step` | `content` | Add progress notes to the current step |
+| `next` | `content` | Mark current step complete, advance to next |
+| `list` | — | Show all steps with status |
+| `done` | `content` (optional) | Complete the plan, trigger cleanup |
+| `reset` | — | Abort and clear the plan |
+
+```json
+{"command": "start", "title": "Implement Auth", "tasks": [
+  {"title": "Design API", "description": "Create endpoints"},
+  {"title": "Write tests", "description": "Unit and integration"}
+]}
+{"command": "next", "content": "API designed, moving to tests"}
+{"command": "done", "content": "Feature complete"}
+```
+
+### `mcp` — dynamic MCP server management
+
+Manage MCP servers at runtime without editing config. Agents use this to acquire new capabilities on demand.
+
+**Actions:**
+
+| Action | Description |
+|--------|-------------|
+| `list` | Show all servers with status and persistence info |
+| `add` | Register a new server (does not connect yet) |
+| `enable` | Connect and activate a registered server's tools |
+| `disable` | Deactivate server tools (config stays) |
+| `remove` | Unregister entirely |
+| `persist` | Save server to config directory |
+| `unpersist` | Remove persisted config file |
+
+**Add parameters:**
+- `name` — unique server name
+- `server_type` — `"stdio"` or `"http"`
+- `command` — executable (for stdio)
+- `args` — arguments (for stdio)
+- `url` — endpoint (for http)
+- `auth_token` — bearer token (for http)
+- `timeout_seconds` — timeout (default: 60)
+- `tools` — tool filter (empty = all; supports wildcards like `"github_*"`)
+
+### `agent` — dynamic agent management
+
+Register AI agents at runtime. Each agent becomes a callable tool prefixed with `agent_`.
+
+**Actions:** `list`, `add`, `enable`, `disable`, `remove`
+
+**Add parameters:**
+- `name` — unique agent name (becomes `agent_<name>`)
+- `description` — MCP tool description shown to the model
+- `system` — system prompt (required)
+- `model` — model override
+- `temperature`, `top_p`, `top_k` — sampling parameters
+- `server_refs` — MCP server references
+- `allowed_tools` — tool filter (supports wildcards)
+- `workdir` — working directory (default: `"."`)
+
+### `schedule` — scheduled message injection
+
+Schedule messages to be automatically injected into the session at a future time.
+
+**Actions:** `add`, `list`, `remove`, `edit`
+
+**`when` formats** (local timezone):
+
+| Format | Example |
+|--------|---------|
+| Relative | `"in 5m"`, `"in 2h"`, `"in 1h30m"`, `"in 90s"` |
+| Time today | `"15:30"`, `"3:30pm"`, `"9am"` (past times fire tomorrow) |
+| Exact datetime | `"2026-03-22 15:30"` |
+
+```json
+{"command": "add", "when": "in 30m", "message": "Check if the build is passing", "description": "Build check reminder"}
+{"command": "list"}
+{"command": "remove", "id": "abc123"}
+```
+
+Each entry fires exactly once and is removed. Maximum 8 concurrent scheduled jobs. All jobs are cancelled on session exit.
+
+### `skill` — skill management from taps
+
+Activate and deactivate reusable instruction packs (skills) from taps.
+
+**Parameters:**
+- `action` — `"list"`, `"use"`, `"forget"`
+- `name` — skill name (required for `use` and `forget`)
+- `pattern` — substring filter (for `list`)
+- `offset`, `limit` — pagination (default: 0 / 20)
+
+**Workflow:**
+
+1. `skill(action="list")` — discover available skills
+2. `skill(action="use", name="code-review")` — activate (injects `SKILL.md` into context)
+3. `skill(action="forget", name="code-review")` — deactivate (triggers compression to clean up)
+
+When activated, the skill's `SKILL.md` is injected into context and a resource catalog lists all available scripts, references, and assets with absolute paths.
+
+## Filesystem server tools (octofs)
+
+File and shell operations come from [octofs](https://github.com/muvon/octofs), an external MCP server. It runs as a stdio subprocess and is included by default in tap agent manifests.
+
+### `view` — read files and directories
+
+Read files, list directories, and search file content.
+
+```json
+{"path": "src/main.rs"}
+{"path": "src/main.rs", "lines": [10, 20]}
+{"path": "src/", "pattern": "TODO"}
+{"content": "function_name", "path": "src/"}
+```
+
+**Parameters:** `path`, `lines` (`[start, end]`), `pattern` (search within file/dir), `content` (content search query)
+
+### `text_editor` — file editing
+
+Comprehensive file manipulation with multiple sub-commands:
+
+| Command | Key params | Description |
+|---------|-----------|-------------|
+| `create` | `path`, `file_text` | Create a new file |
+| `str_replace` | `path`, `old_str`, `new_str` | Replace a specific string |
+| `insert` | `path`, `insert_line`, `new_str` | Insert at a line position |
+| `line_replace` | `path`, `view_range`, `new_str` | Replace a line range (empty `new_str` = delete) |
+| `undo_edit` | `path` | Revert the last edit |
+| `view` | `path`, `view_range` | View file or range |
+| `view_many` | `paths` (array) | View multiple files |
+
+```json
+{"command": "create", "path": "src/new.rs", "file_text": "pub fn hello() {}"}
+{"command": "str_replace", "path": "src/main.rs", "old_str": "fn old()", "new_str": "fn new()"}
+{"command": "undo_edit", "path": "src/main.rs"}
+```
+
+### `batch_edit` — atomic multi-file editing
+
+Multiple insert/replace operations on a single file, applied atomically. All operations reference original line numbers before any changes.
+
+```json
+{
+  "path": "src/main.rs",
+  "operations": [
+    {"operation": "replace", "line_range": [10, 12], "content": "fn new_function() {}"},
+    {"operation": "insert", "line_range": 20, "content": "// New comment"}
+  ]
+}
+```
+
+Returns a standard diff showing changes.
+
+### `shell` — shell command execution
+
+Execute shell commands with output capture.
+
+```json
+{"command": "cargo test"}
+{"command": "python -m http.server 8000", "background": true}
+```
+
+Background mode (`"background": true`) returns a PID immediately. Use `{"command": "kill <pid>"}` to terminate.
+
+### `workdir` — working directory management
+
+Get or set the working directory for file and shell operations. Changes are thread-local and only affect the current session.
+
+```json
+{}
+{"path": "/path/to/directory"}
+{"reset": true}
+```
+
+### `ast_grep` — AST-based code search
+
+Search and refactor code using AST patterns via [ast-grep](https://ast-grep.github.io/).
+
+```json
+{"pattern": "console.log($$$)", "language": "javascript"}
+{"pattern": "oldFunc($ARGS)", "rewrite": "newFunc($ARGS)", "language": "javascript"}
+{"pattern": "class $NAME", "language": "php", "paths": ["src/**/*.php"], "context": 2}
+```
+
+**Supported languages:** `rust`, `javascript`, `typescript`, `python`, `go`, `java`, `c`, `cpp`, `php`
+
+## Memory tools (octomem)
+
+Long-term memory and knowledge indexing come from [octomem](https://github.com/muvon/octomem), an external MCP server included in tap manifests that need persistent context.
+
+| Tool | Purpose |
+|------|---------|
+| `remember` | Semantic search over stored memories |
+| `memorize` | Store information for future sessions |
+| `knowledge` | Index and search documents, URLs, and files |
+| `graphrag` | Knowledge graph queries over a codebase |
+
+## Agent server tools
+
+Each agent configured in `[[agents]]` becomes a separate callable tool: `agent_<name>`.
+
+**Parameters:**
+- `task` (string, required) — task description for the agent
+- `async` (boolean, default: false) — run asynchronously
+
+<CodeGroup>
+
+```json Synchronous (blocks until complete)
+{"task": "Analyze the authentication system architecture"}
+```
+
+```json Asynchronous (returns immediately)
+{"task": "Review this function for performance", "async": true}
+```
+
+</CodeGroup>
+
+Async mode returns a job ID immediately. The result appears as a user message when the agent finishes. Use async for tasks taking 30+ seconds when you can continue other work in parallel.
+
+## Adding external MCP servers
+
+### HTTP servers
+
+```toml config.toml
+[[mcp.servers]]
+name = "custom_api"
+type = "http"
+url = "https://api.example.com/mcp"
+auth_token = "your_token"
+timeout_seconds = 30
+tools = []
+```
+
+### Stdio servers
+
+```toml config.toml
+[[mcp.servers]]
+name = "custom_tools"
+type = "stdio"
+command = "python"
+args = ["-m", "my_mcp_server"]
+timeout_seconds = 30
+tools = []
+```
+
+### OAuth 2.1 authentication
+
+For HTTP servers requiring OAuth 2.1 + PKCE:
+
+```toml config.toml
+[[mcp.servers]]
+name = "github_mcp"
+type = "http"
+url = "https://api.github.com/mcp"
+timeout_seconds = 30
+
+[mcp.servers.oauth]
+client_id = "your-oauth-client-id"
+client_secret = "your-oauth-client-secret"
+authorization_url = "https://github.com/login/oauth/authorize"
+token_url = "https://github.com/login/oauth/access_token"
+callback_url = "http://localhost:34567/oauth/callback"
+scopes = ["repo", "read:org"]
+```
+
+### Auto-bind to roles
+
+Attach an MCP server automatically to specific roles without listing it in each role's `server_refs`:
+
+```toml config.toml
+[[mcp.servers]]
+name = "octocode"
+type = "stdio"
+command = "octocode"
+args = ["mcp", "--path=."]
+auto_bind = ["developer"]   # Automatically available in the developer role
+```
+
+## Tool filtering
+
+Control which tools a server exposes using the `tools` array. Supports exact names and wildcard patterns:
+
+```toml config.toml
+# Only expose specific tools
+[[mcp.servers]]
+name = "github_mcp"
+type = "http"
+url = "https://api.github.com/mcp"
+tools = ["github_create_issue", "github_list_repos"]
+
+# Wildcard — all tools matching the prefix
+[[mcp.servers]]
+name = "github_mcp"
+type = "http"
+url = "https://api.github.com/mcp"
+tools = ["github_*"]
+```
+
+An empty `tools = []` array means all tools from that server are exposed.
+
+## Health monitoring
+
+External MCP servers are monitored automatically:
+
+- Health checks run every **120 seconds** for HTTP and stdio servers
+- Built-in servers are always considered healthy
+- Failed servers **auto-restart** up to 3 times with a 30-second cooldown
+- Failed servers reset after a 5-minute cooldown period
+
+Force an immediate health check from inside a session:
+
+```
+/mcp health
+```
+
+<Tip>
+The `/mcp` session command lets you inspect, enable, and disable servers interactively without editing `config.toml`. Changes made this way are session-scoped unless you use `mcp(action="persist")` to save them.
+</Tip>
